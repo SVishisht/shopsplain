@@ -1,0 +1,71 @@
+version: "3.8"
+
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: shopsplain-gateway
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - ENVIRONMENT=production
+      - REDIS_URL=redis://redis:6379/0
+      - USE_REDIS=true
+      - CB_FAILURE_THRESHOLD=3
+      - CB_COOLDOWN_SECONDS=5.0
+      - CB_SUCCESS_THRESHOLD=2
+      # Optional API keys for live LiteLLM providers:
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - shopsplain-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: shopsplain-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - shopsplain-net
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: shopsplain-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.console.libraries=/usr/share/prometheus/console_libraries"
+      - "--web.console.templates=/usr/share/prometheus/consoles"
+    depends_on:
+      - gateway
+    networks:
+      - shopsplain-net
+
+volumes:
+  redis-data:
+  prometheus-data:
+
+networks:
+  shopsplain-net:
+    driver: bridge

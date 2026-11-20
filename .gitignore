@@ -1,0 +1,32 @@
+# Python & Virtualenv
+.venv/
+venv/
+ENV/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment Variables & Secrets
+.env
+.env.*
+!.env.example
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Archives & Temporary files
+*.tar.gz
+*.zip
+*.log
+
+# IDEs
+.vscode/
+.idea/
+*.swp

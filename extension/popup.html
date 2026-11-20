@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>ShopSplain AI Shopping Assistant</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-icon">🛍️</span>
+        <div class="brand-text">
+          <h1>ShopSplain</h1>
+          <span class="brand-tag">Self-Healing Gateway</span>
+        </div>
+      </div>
+      <div id="gateway-status-pill" class="status-pill checking" title="Gateway connection state">
+        <span class="status-dot"></span>
+        <span id="gateway-status-text">Checking Gateway...</span>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav class="nav-tabs">
+      <button class="tab-btn active" data-tab="tab-analysis">
+        <span>📊 Analysis</span>
+      </button>
+      <button class="tab-btn" data-tab="tab-chat">
+        <span>💬 Assistant</span>
+      </button>
+      <button class="tab-btn" data-tab="tab-gateway">
+        <span>⚡ Gateway & Chaos</span>
+      </button>
+    </nav>
+
+    <!-- Main Content Panels -->
+    <main class="tab-content-area">
+      <!-- TAB 1: PRODUCT ANALYSIS -->
+      <section id="tab-analysis" class="tab-pane active">
+        <!-- Product Header Bar -->
+        <div class="product-header-card">
+          <div class="product-selector-row">
+            <span class="label-muted">ACTIVE ITEM:</span>
+            <select id="demo-item-select" class="demo-select" title="Switch product context">
+              <option value="active">Current Web Page Item</option>
+              <option value="sony" selected>Sony WH-1000XM5 (Headphones)</option>
+              <option value="macbook">Apple MacBook Pro 16" M3 Max</option>
+              <option value="cheap_watch">Ultra FitWatch Pro (High Fake Risk)</option>
+            </select>
+          </div>
+
+          <div class="product-info-row">
+            <h2 id="product-title" class="truncate-2">Loading product...</h2>
+            <div class="product-badges">
+              <span id="product-price" class="stat-pill price">$348.00</span>
+              <span id="product-rating" class="stat-pill rating">4.6 ★ (8,940)</span>
+            </div>
+          </div>
+
+          <button id="btn-analyze" class="primary-btn">
+            <span>✨ Run AI Analysis</span>
+          </button>
+        </div>
+
+        <!-- Loading Spinner -->
+        <div id="analysis-loading" class="loader-container hidden">
+          <div class="spinner"></div>
+          <p id="loading-status-text">Evaluating reviews, price history & specs via gateway...</p>
+        </div>
+
+        <!-- Analysis Results Container -->
+        <div id="analysis-results" class="results-container">
+          <!-- Top Verdict & Radial Score -->
+          <div class="scorecard-hero">
+            <div class="scorecard-left">
+              <span class="hero-label">AI RECOMMENDATION</span>
+              <h3 id="verdict-text" class="verdict-title">Consider</h3>
+              <p id="verdict-subtitle" class="verdict-sub">Solid performance, fair pricing</p>
+            </div>
+
+            <!-- Radial Progress Ring -->
+            <div class="radial-score-box">
+              <svg class="radial-ring" viewBox="0 0 72 72">
+                <circle class="radial-bg" cx="36" cy="36" r="30"></circle>
+                <circle id="radial-progress" class="radial-progress" cx="36" cy="36" r="30" stroke-dasharray="188.5" stroke-dashoffset="41.5"></circle>
+              </svg>
+              <div class="radial-content">
+                <span id="score-number" class="radial-val">78</span>
+                <span class="radial-denom">/100</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Decision Badges -->
+          <div class="metrics-pills-row">
+            <div class="metric-pill" id="deal-pill">
+              <span class="pill-ico">🏷️</span>
+              <div class="pill-meta">
+                <span class="pill-title">Price Sanity</span>
+                <span id="deal-text" class="pill-value">Fair Price</span>
+              </div>
+            </div>
+            <div class="metric-pill" id="fake-review-pill">
+              <span class="pill-ico">🛡️</span>
+              <div class="pill-meta">
+                <span class="pill-title">Review Legitimacy</span>
+                <span id="fake-review-text" class="pill-value">Low Risk</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Summary Card -->
+          <div class="card summary-card">
+            <div class="card-title">💡 Executive Summary</div>
+            <p id="analysis-summary">Loading summary...</p>
+          </div>
+
+          <!-- Pros & Cons Grid -->
+          <div class="pros-cons-grid">
+            <div class="pro-con-box pros">
+              <div class="box-header">👍 Key Strengths</div>
+              <ul id="pros-list"></ul>
+            </div>
+            <div class="pro-con-box cons">
+              <div class="box-header">👎 Watchouts</div>
+              <ul id="cons-list"></ul>
+            </div>
+          </div>
+
+          <!-- Better Alternatives -->
+          <div class="card alternatives-card">
+            <div class="card-title">🔄 Recommended Alternatives</div>
+            <div id="alternatives-chips" class="alternatives-chips"></div>
+          </div>
+
+          <!-- Telemetry Footer -->
+          <div class="telemetry-bar">
+            <div class="telemetry-col">
+              <span class="t-label">Provider</span>
+              <span id="telemetry-provider" class="t-value">OpenAI (gpt-4o-mini)</span>
+            </div>
+            <div class="telemetry-col">
+              <span class="t-label">Latency</span>
+              <span id="telemetry-latency" class="t-value">22 ms</span>
+            </div>
+            <div class="telemetry-col">
+              <span class="t-label">Failover State</span>
+              <span id="telemetry-failover" class="t-value ok">Primary Healthy</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: SHOPPING CHAT -->
+      <section id="tab-chat" class="tab-pane">
+        <div class="chat-header-pill">
+          <span>🎯 Context: <strong id="chat-context-name">Sony WH-1000XM5</strong></span>
+        </div>
+
+        <!-- Quick Prompt Chips -->
+        <div class="quick-prompts-bar">
+          <button class="prompt-chip" data-query="Is this price considered fair or should I wait for a sale?">💸 Price Fair?</button>
+          <button class="prompt-chip" data-query="Are there patterns indicating fake or sponsored reviews?">🛡️ Fake Reviews?</button>
+          <button class="prompt-chip" data-query="What are the most common defects buyers complain about?">⚠️ Common Defects?</button>
+          <button class="prompt-chip" data-query="What is the single best alternative in this price bracket?">🔄 Better Option?</button>
+        </div>
+
+        <div id="chat-history" class="chat-history">
+          <div class="chat-bubble assistant">
+            👋 I'm your ShopSplain co-pilot! Ask me anything about this item—build quality, warranty terms, or competitor comparisons.
+          </div>
+        </div>
+
+        <div class="chat-input-row">
+          <input type="text" id="chat-input" placeholder="Ask about this product..." />
+          <button id="btn-chat-send" class="send-btn" title="Send message">➤</button>
+        </div>
+      </section>
+
+      <!-- TAB 3: GATEWAY & CHAOS LAB -->
+      <section id="tab-gateway" class="tab-pane">
+        <div class="lab-hero">
+          <h3>⚡ Self-Healing LLM Gateway</h3>
+          <p>Multi-provider routing with Redis-backed circuit breakers (CLOSED ↔ HALF_OPEN ↔ OPEN), automated failover, and active health-probe recovery.</p>
+        </div>
+
+        <!-- Circuit Breakers Grid -->
+        <div id="cb-cards-grid" class="cb-matrix-grid">
+          <!-- Populated dynamically via JS -->
+        </div>
+
+        <!-- Chaos Testing Section -->
+        <div class="chaos-box">
+          <div class="chaos-box-header">
+            <h4>🧪 Chaos Testing & Resilience Validation</h4>
+            <span class="pulse-tag">Live Testing</span>
+          </div>
+          <p class="chaos-desc">Simulate upstream outages or rate limits to witness immediate failover and health probes:</p>
+          
+          <div class="chaos-actions-grid">
+            <button id="chaos-500" class="c-btn btn-danger">💥 Inject 500 Outage (OpenAI)</button>
+            <button id="chaos-429" class="c-btn btn-amber">⏱️ Inject 429 Rate Limit</button>
+            <button id="chaos-trip" class="c-btn btn-danger">⚡ Force Trip Primary CB</button>
+            <button id="chaos-probe" class="c-btn btn-emerald">🩺 Canary Health Probe</button>
+            <button id="chaos-clear" class="c-btn btn-slate">🧹 Clear All Faults</button>
+            <button id="cb-reset" class="c-btn btn-indigo">🔄 Reset All Breakers</button>
+          </div>
+
+          <div class="chaos-console">
+            <div class="console-header">Gateway Event Stream</div>
+            <div id="chaos-log" class="console-body">
+              <div class="c-line info">[00:00:00] Self-healing routing gateway active.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+"""ShopSplain Test Suite"""

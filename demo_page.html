@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ShopSplain Interactive Testbed - Demo Store</title>
+  
+  <!-- Schema.org Product JSON-LD -->
+  <script type="application/ld+json" id="schema-json-ld">
+  {
+    "@context": "https://schema.org/",
+    "@type": "Product",
+    "name": "Sony WH-1000XM5 Wireless Noise Canceling Headphones",
+    "image": "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&q=80",
+    "description": "Industry Leading noise cancellation with two processors and 8 microphones for flagship noise reduction.",
+    "brand": {
+      "@type": "Brand",
+      "name": "Sony"
+    },
+    "offers": {
+      "@type": "Offer",
+      "url": "https://example.com/sony-wh-1000xm5",
+      "priceCurrency": "USD",
+      "price": "348.00",
+      "priceValidUntil": "2027-01-01",
+      "availability": "https://schema.org/InStock",
+      "itemCondition": "https://schema.org/NewCondition"
+    },
+    "aggregateRating": {
+      "@type": "AggregateRating",
+      "ratingValue": "4.6",
+      "reviewCount": "8942",
+      "bestRating": "5"
+    },
+    "review": [
+      {
+        "@type": "Review",
+        "author": {"@type": "Person", "name": "Marcus Vance"},
+        "datePublished": "2026-08-14",
+        "reviewBody": "Unbelievable ANC on flights. Battery lasts 30+ hours easily.",
+        "reviewRating": {"@type": "Rating", "ratingValue": "5"}
+      },
+      {
+        "@type": "Review",
+        "author": {"@type": "Person", "name": "Sarah Jenkins"},
+        "datePublished": "2026-09-02",
+        "reviewBody": "Sound is crisp and punchy, but the headband can cause mild pressure during 6-hour editing sessions.",
+        "reviewRating": {"@type": "Rating", "ratingValue": "4"}
+      }
+    ]
+  }
+  </script>
+  
+  <style>
+    :root {
+      --primary: #4f46e5;
+      --primary-hover: #4338ca;
+      --bg: #f8fafc;
+      --card-bg: #ffffff;
+      --text-dark: #0f172a;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text-dark);
+      line-height: 1.6;
+    }
+
+    /* Top Bar */
+    .top-banner {
+      background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+      color: white;
+      padding: 14px 32px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    }
+    .top-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .top-brand h1 { font-size: 18px; font-weight: 700; }
+    .top-brand span {
+      background: rgba(99, 102, 241, 0.2);
+      color: #a5b4fc;
+      padding: 3px 8px;
+      border-radius: 9999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .gateway-link-btn {
+      background: rgba(255, 255, 255, 0.1);
+      color: white;
+      text-decoration: none;
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      transition: background 0.2s;
+    }
+    .gateway-link-btn:hover { background: rgba(255, 255, 255, 0.2); }
+
+    /* Test Preset Bar */
+    .preset-toolbar {
+      max-width: 1040px;
+      margin: 20px auto 0 auto;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 10px;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .preset-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: #1e40af;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .preset-btns {
+      display: flex;
+      gap: 8px;
+    }
+    .preset-btn {
+      background: white;
+      border: 1px solid #93c5fd;
+      color: #1e3a8a;
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .preset-btn:hover, .preset-btn.active {
+      background: #2563eb;
+      color: white;
+      border-color: #2563eb;
+    }
+
+    /* Main Container */
+    .container {
+      max-width: 1040px;
+      margin: 20px auto 60px auto;
+      background: var(--card-bg);
+      padding: 36px;
+      border-radius: 16px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
+      display: grid;
+      grid-template-columns: 1fr 1.25fr;
+      gap: 40px;
+      border: 1px solid var(--border);
+    }
+
+    .product-img-box {
+      background: #f1f5f9;
+      border-radius: 12px;
+      height: 420px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 80px;
+      border: 1px solid var(--border);
+    }
+    .product-img-caption {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-top: 12px;
+      font-weight: 600;
+    }
+
+    .product-details h2 {
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1.3;
+      margin-bottom: 8px;
+    }
+
+    .ratings-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #f59e0b;
+      margin-bottom: 16px;
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    .price-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .current-price {
+      font-size: 34px;
+      font-weight: 800;
+      color: var(--text-dark);
+    }
+    .original-price {
+      text-decoration: line-through;
+      color: var(--text-muted);
+      font-size: 18px;
+    }
+    .deal-badge {
+      background: #ecfdf5;
+      color: #059669;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .features-list {
+      padding-left: 20px;
+      line-height: 1.8;
+      color: #475569;
+      font-size: 14px;
+      margin-bottom: 24px;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 12px;
+    }
+    .cart-btn {
+      background: #0f172a;
+      color: white;
+      padding: 12px 28px;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .shopsplain-trigger-btn {
+      background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+      color: white;
+      padding: 12px 24px;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
+    }
+
+    /* Reviews section */
+    .reviews-section {
+      grid-column: span 2;
+      border-top: 1px solid var(--border);
+      padding-top: 28px;
+      margin-top: 10px;
+    }
+    .reviews-section h3 {
+      font-size: 18px;
+      margin-bottom: 16px;
+    }
+    .review-card {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+    .review-meta {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .review-title {
+      font-weight: 700;
+      font-size: 14px;
+      margin-bottom: 4px;
+    }
+    .review-body {
+      color: #475569;
+      font-size: 13px;
+    }
+  </style>
+
+  <!-- ShopSplain Content Style -->
+  <link rel="stylesheet" href="extension/content.css">
+</head>
+<body>
+  <header class="top-banner">
+    <div class="top-brand">
+      <span style="font-size: 24px;">🛍️</span>
+      <div>
+        <h1>ShopSplain Interactive Testbed</h1>
+        <span style="font-size: 10px;">Chrome Extension & Self-Healing Gateway</span>
+      </div>
+    </div>
+    <div>
+      <a href="http://localhost:8000/docs" target="_blank" class="gateway-link-btn">API Documentation ↗</a>
+      <a href="http://localhost:8000/metrics" target="_blank" class="gateway-link-btn" style="margin-left: 8px;">Prometheus Metrics ↗</a>
+    </div>
+  </header>
+
+  <!-- Product Switcher Bar -->
+  <div class="preset-toolbar">
+    <div class="preset-label">Switch Test Product:</div>
+    <div class="preset-btns">
+      <button class="preset-btn active" onclick="loadProduct('sony')">🎧 Sony WH-1000XM5</button>
+      <button class="preset-btn" onclick="loadProduct('macbook')">💻 MacBook Pro 16" M3 Max</button>
+      <button class="preset-btn" onclick="loadProduct('cheap_watch')">⌚ Ultra FitWatch (Fake Reviews)</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="product-img-box">
+      <span id="p-emoji">🎧</span>
+      <span class="product-img-caption" id="p-img-caption">Sony XM5 Active Preview</span>
+    </div>
+
+    <div class="product-details">
+      <h2 id="productTitle">Sony WH-1000XM5 Wireless Industry Leading Noise Canceling Headphones</h2>
+      
+      <div class="ratings-row">
+        <span>★★★★★</span>
+        <span id="acrPopover" title="4.6 out of 5 stars">4.6</span>
+        <span id="acrCustomerReviewText" style="color: var(--text-muted); font-weight: normal;">(8,942 verified ratings)</span>
+      </div>
+
+      <div class="price-wrap">
+        <span class="current-price" id="p-price">$348.00</span>
+        <span class="original-price" id="p-orig">$399.99</span>
+        <span class="deal-badge" id="p-deal">Save 13%</span>
+      </div>
+
+      <ul class="features-list" id="feature-bullets">
+        <li><span>Industry Leading noise cancellation with two processors and 8 microphones</span></li>
+        <li><span>Magnificent Sound, engineered to perfection with the new Integrated Processor V1</span></li>
+        <li><span>Crystal clear hands-free calling with 4 beamforming microphones and AI noise reduction</span></li>
+        <li><span>Up to 30-hour battery life with 3-minute quick charging for 3 hours of playback</span></li>
+      </ul>
+
+      <div class="btn-row">
+        <button class="cart-btn">Add to Cart</button>
+        <button class="shopsplain-trigger-btn" id="inline-trigger-btn" onclick="triggerInPageAnalysis()">
+          <span>✨ ShopSplain AI Breakdown</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="reviews-section">
+      <h3>Customer Reviews</h3>
+      <div id="reviews-container">
+        <!-- Populated dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PRODUCTS = {
+      sony: {
+        emoji: "🎧",
+        caption: "Sony WH-1000XM5",
+        title: "Sony WH-1000XM5 Wireless Noise Canceling Headphones",
+        price: "348.00",
+        orig: "$399.99",
+        deal: "Save 13%",
+        rating: "4.6",
+        reviews_count: "(8,942 verified ratings)",
+        bullets: [
+          "Industry Leading noise cancellation with two processors and 8 microphones",
+          "Magnificent Sound, engineered to perfection with the new Integrated Processor V1",
+          "Crystal clear hands-free calling with 4 beamforming microphones and AI noise reduction",
+          "Up to 30-hour battery life with 3-minute quick charging for 3 hours of playback"
+        ],
+        reviews: [
+          { author: "Marcus Vance", rating: "5.0 ★", title: "Incredible Silence on transatlantic flight", body: "These completely drown out jet engine noise. Battery easily lasted the entire trip." },
+          { author: "David L.", rating: "4.0 ★", title: "Miss the folding hinge from XM4", body: "Superb sound and ANC, but carrying case is noticeably larger than previous gen." }
+        ]
+      },
+      macbook: {
+        emoji: "💻",
+        caption: "MacBook Pro 16\" Space Black",
+        title: "Apple MacBook Pro 16\" (M3 Max, 36GB Unified Memory, 1TB SSD) - Space Black",
+        price: "2999.00",
+        orig: "$3499.00",
+        deal: "Save $500",
+        rating: "4.9",
+        reviews_count: "(1,420 verified ratings)",
+        bullets: [
+          "M3 Max chip with 14-core CPU and 30-core GPU for insane render speeds",
+          "Liquid Retina XDR display with 1600 nits peak HDR brightness",
+          "Up to 22 hours battery life with silent fans under typical dev workflows",
+          "Studio quality microphones and six-speaker sound system with spatial audio"
+        ],
+        reviews: [
+          { author: "Alex K.", rating: "5.0 ★", title: "Best engineering laptop ever built", body: "Compiles massive rust and docker projects in under a minute without getting hot." }
+        ]
+      },
+      cheap_watch: {
+        emoji: "⌚",
+        caption: "Ultra FitWatch Pro",
+        title: "Ultra FitWatch Pro - 24/7 ECG, Blood Sugar, GPS, Titanium Case (2026 Model)",
+        price: "19.99",
+        orig: "$199.99",
+        deal: "90% OFF Flash Sale",
+        rating: "4.9",
+        reviews_count: "(45,200 ratings)",
+        bullets: [
+          "Non-invasive FDA medical blood glucose sensor and ECG",
+          "100% Titanium casing with scratchproof diamond glass",
+          "60-day standby battery with wireless fast charging"
+        ],
+        reviews: [
+          { author: "Buyer99281", rating: "5.0 ★", title: "Best product wonderful seller", body: "Item arrived very fast wonderful amazing seller five star will buy 10 more." },
+          { author: "Dr. Bradley M.", rating: "1.0 ★", title: "Dangerous Fake", body: "Blood glucose sensor outputs completely random fake numbers. Do not trust medical claims on this toy." }
+        ]
+      }
+    };
+
+    function loadProduct(key) {
+      document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+      event.target.classList.add("active");
+
+      const p = PRODUCTS[key];
+      document.getElementById("p-emoji").innerText = p.emoji;
+      document.getElementById("p-img-caption").innerText = p.caption;
+      document.getElementById("productTitle").innerText = p.title;
+      document.getElementById("p-price").innerText = `$${p.price}`;
+      document.getElementById("p-orig").innerText = p.orig;
+      document.getElementById("p-deal").innerText = p.deal;
+      document.getElementById("acrPopover").innerText = p.rating;
+      document.getElementById("acrCustomerReviewText").innerText = p.reviews_count;
+
+      const bulletsEl = document.getElementById("feature-bullets");
+      bulletsEl.innerHTML = p.bullets.map(b => `<li><span>${b}</span></li>`).join("");
+
+      const revEl = document.getElementById("reviews-container");
+      revEl.innerHTML = p.reviews.map(r => `
+        <div class="review-card review">
+          <div class="review-meta">
+            <span class="a-profile-name">${r.author} (Verified Purchase)</span>
+            <span class="review-rating">${r.rating}</span>
+          </div>
+          <div class="review-title"><strong>${r.title}</strong></div>
+          <div class="review-text">${r.body}</div>
+        </div>
+      `).join("");
+    }
+
+    function triggerInPageAnalysis() {
+      const badge = document.getElementById("shopsplain-floating-badge");
+      if (badge) badge.click();
+    }
+
+    // Initial render of reviews
+    loadProduct("sony");
+  </script>
+
+  <!-- ShopSplain Content Script -->
+  <script src="extension/content.js"></script>
+</body>
+</html>
