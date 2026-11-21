@@ -7,6 +7,11 @@ services:
     restart: unless-stopped
     ports:
       - "8000:8000"
+    # Everything in .env (keys, MODEL_*, breaker settings) reaches the container;
+    # the values under `environment` below take precedence.
+    env_file:
+      - path: .env
+        required: false
     environment:
       - ENVIRONMENT=production
       - REDIS_URL=redis://redis:6379/0

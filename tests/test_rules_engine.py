@@ -96,3 +96,22 @@ async def test_simulated_flag_when_key_missing(monkeypatch):
     assert result["provider_used"] == "openai"
     assert result["simulated"] is True
     assert result["model_used"] == "shopsplain-rules-v1"
+
+
+def test_auto_simulation_only_when_no_keys(monkeypatch):
+    from gateway.providers import ProviderAdapter
+    monkeypatch.setattr(settings, "simulate_missing_providers", None)
+    for key in ("openai_api_key", "anthropic_api_key", "gemini_api_key", "groq_api_key"):
+        monkeypatch.setattr(settings, key, "")
+    # No keys at all: demo mode, every engine is simulated
+    assert ProviderAdapter.is_available("openai") is True
+
+    # One free key set: keyless engines are skipped so traffic reaches the real one
+    monkeypatch.setattr(settings, "groq_api_key", "gsk_test")
+    assert ProviderAdapter.is_available("openai") is False
+    assert ProviderAdapter.is_available("groq") is True
+    assert ProviderAdapter.is_available("mock") is True
+
+    # Explicit setting wins over auto
+    monkeypatch.setattr(settings, "simulate_missing_providers", True)
+    assert ProviderAdapter.is_available("openai") is True

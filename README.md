@@ -2,7 +2,7 @@
 
 **Should you buy it?** ShopSplain reads the product page you're on (the price, the reviews, the small print) and tells you in one line whether to buy it, wait, or walk away.
 
-It gets that answer from four AI engines through a self-healing gateway. When one engine fails, the request moves to the next one, and a Redis-backed circuit breaker stops sending traffic to the broken engine until it has proved it's healthy again.
+It gets that answer from a chain of AI engines (OpenAI, Anthropic, Gemini, Groq) through a self-healing gateway, with an offline rules engine as the last resort. When one engine fails, the request moves to the next one, and a Redis-backed circuit breaker stops sending traffic to the broken engine until it has proved it's healthy again.
 
 ![ShopSplain landing page: a verdict receipt for Sony headphones, printed by Anthropic after OpenAI failed](docs/screenshots/landing.png)
 
@@ -23,7 +23,9 @@ Then open:
 | <http://localhost:8000/docs> | Interactive API reference. |
 | <http://localhost:8000/metrics> | Prometheus metrics (Prometheus itself runs on <http://localhost:9090>). |
 
-No API keys? Everything still works. Engines without a key are answered by the **offline rules engine**, and every response says so (`"simulated": true`), so nothing passes off rules-engine output as an LLM's.
+No API keys? Everything still works. Engines without a key are answered by the **offline rules engine**, and every response says so (`"simulated": true`), so nothing passes off rules-engine output as an LLM's. Once you add even one key, engines without keys are skipped instead, so requests reach the real one.
+
+**Free keys:** Gemini ([Google AI Studio](https://aistudio.google.com/apikey)) and Groq ([console.groq.com/keys](https://console.groq.com/keys)) both have free tiers that are enough for this project. Put them in `.env` as `GEMINI_API_KEY` and `GROQ_API_KEY`.
 
 Without Docker:
 
@@ -58,10 +60,10 @@ Each task has an ordered chain of engines (`config.py`):
 
 | Task | Chain |
 | :--- | :--- |
-| `product_analysis` | openai, anthropic, gemini, mock |
-| `sentiment_audit` | anthropic, openai, gemini, mock |
-| `price_check` | gemini, openai, mock |
-| `chat` | openai, gemini, anthropic, mock |
+| `product_analysis` | openai, anthropic, gemini, groq, mock |
+| `sentiment_audit` | anthropic, openai, gemini, groq, mock |
+| `price_check` | gemini, groq, openai, mock |
+| `chat` | openai, gemini, groq, anthropic, mock |
 
 The router uses the first engine whose breaker admits the request. Failures are recorded against that engine and the request moves on, so the caller gets one answer plus a `failover_history` explaining what was skipped.
 
@@ -99,7 +101,8 @@ All settings are environment variables or `.env` entries; see [`.env.example`](.
 | Variable | Default | Meaning |
 | :--- | :--- | :--- |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY` | empty | Live engines. Missing keys are simulated. |
-| `SIMULATE_MISSING_PROVIDERS` | `true` | `false` skips engines without keys instead of simulating them |
+| `SIMULATE_MISSING_PROVIDERS` | auto | Unset: simulate keyless engines only when no key is set at all. `true` / `false` forces simulate / skip. |
+| `MODEL_GEMINI`, `MODEL_GROQ` | `gemini/gemini-3.1-flash-lite`, `groq/openai/gpt-oss-20b` | LiteLLM model names. Check your provider's model list if a call fails with "model not found". |
 | `CB_FAILURE_THRESHOLD` / `CB_COOLDOWN_SECONDS` / `CB_SUCCESS_THRESHOLD` | 3 / 5.0 / 2 | Breaker rules |
 | `CB_HALF_OPEN_MAX_CALLS` | 1 | Concurrent canary requests while recovering |
 | `ENABLE_CHAOS` | `true` | Chaos endpoints have no auth: turn them off anywhere real users depend on the gateway |
@@ -107,7 +110,7 @@ All settings are environment variables or `.env` entries; see [`.env.example`](.
 ## Tests
 
 ```bash
-pytest -q                                            # 60 tests, no network or API keys needed
+pytest -q                                            # 61 tests, no network or API keys needed
 docker compose up -d --build && ./scripts/smoke_test.sh   # end-to-end check of the full stack
 ```
 

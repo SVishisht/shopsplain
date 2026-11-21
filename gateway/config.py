@@ -1,4 +1,4 @@
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -34,10 +34,11 @@ class GatewaySettings(BaseSettings):
     # Great for demos; switch off (ENABLE_CHAOS=false) anywhere real users depend on it.
     enable_chaos: bool = True
 
-    # Providers. When a key is missing and SIMULATE_MISSING_PROVIDERS is true, that
-    # provider is answered by the offline rules engine and responses say so
-    # (`simulated: true`). Set it to false to skip unconfigured providers instead.
-    simulate_missing_providers: bool = True
+    # Providers without an API key are either simulated by the offline rules engine
+    # (responses say `simulated: true`) or skipped. Leave unset for "auto": simulate
+    # only when no provider has a key (demo mode); as soon as one key is set, keyless
+    # providers are skipped so real traffic reaches the configured ones.
+    simulate_missing_providers: Optional[bool] = None
 
     openai_api_key: str = ""
     anthropic_api_key: str = ""
@@ -46,16 +47,16 @@ class GatewaySettings(BaseSettings):
 
     model_openai: str = "gpt-4o-mini"
     model_anthropic: str = "claude-3-5-haiku-20241022"
-    model_gemini: str = "gemini/gemini-1.5-flash"
-    model_groq: str = "groq/llama-3.3-70b-versatile"
+    model_gemini: str = "gemini/gemini-3.1-flash-lite"
+    model_groq: str = "groq/openai/gpt-oss-20b"
 
     # Task-based routing chains (first healthy provider wins)
     routing_chains: Dict[str, List[str]] = Field(default_factory=lambda: {
-        "product_analysis": ["openai", "anthropic", "gemini", "mock"],
-        "sentiment_audit": ["anthropic", "openai", "gemini", "mock"],
-        "price_check": ["gemini", "openai", "mock"],
-        "chat": ["openai", "gemini", "anthropic", "mock"],
-        "default": ["openai", "anthropic", "gemini", "mock"],
+        "product_analysis": ["openai", "anthropic", "gemini", "groq", "mock"],
+        "sentiment_audit": ["anthropic", "openai", "gemini", "groq", "mock"],
+        "price_check": ["gemini", "groq", "openai", "mock"],
+        "chat": ["openai", "gemini", "groq", "anthropic", "mock"],
+        "default": ["openai", "anthropic", "gemini", "groq", "mock"],
     })
 
     @property
@@ -67,6 +68,12 @@ class GatewaySettings(BaseSettings):
             "groq": self.model_groq,
             "mock": "shopsplain-rules-v1",
         }
+
+    @property
+    def simulation_enabled(self) -> bool:
+        if self.simulate_missing_providers is not None:
+            return self.simulate_missing_providers
+        return not any(self.api_key_for(p) for p in ("openai", "anthropic", "gemini", "groq"))
 
     def api_key_for(self, provider: str) -> str:
         return {

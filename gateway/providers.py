@@ -28,8 +28,8 @@ class ProviderAdapter:
     """
     Calls LLM providers through LiteLLM.
 
-    The `mock` provider, and any provider without an API key while
-    SIMULATE_MISSING_PROVIDERS is on, are answered by the offline rules engine.
+    The `mock` provider, and any provider without an API key while simulation is
+    on (see GatewaySettings.simulation_enabled), are answered by the offline rules engine.
     Those results carry `simulated: True` so nothing downstream mistakes them for a
     live model.
     """
@@ -40,7 +40,7 @@ class ProviderAdapter:
 
     @classmethod
     def is_available(cls, provider: str) -> bool:
-        return provider == "mock" or cls.is_live(provider) or settings.simulate_missing_providers
+        return provider == "mock" or cls.is_live(provider) or settings.simulation_enabled
 
     @classmethod
     async def call_provider(
@@ -54,7 +54,7 @@ class ProviderAdapter:
         if provider == "mock":
             return await cls._mock_inference(provider, messages, simulated=False)
         if not cls.is_live(provider):
-            if settings.simulate_missing_providers:
+            if settings.simulation_enabled:
                 return await cls._mock_inference(provider, messages, simulated=True)
             raise ProviderNotConfigured(provider)
 
