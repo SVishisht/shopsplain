@@ -1,9 +1,13 @@
 import logging
 from contextlib import asynccontextmanager
-from typing import Optional, Dict, Any
+from pathlib import Path
+from typing import List, Optional
+
 import redis
-from fastapi import FastAPI, HTTPException, Response, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 
 from gateway.config import settings
 from gateway.schemas import (
@@ -12,12 +16,18 @@ from gateway.schemas import (
     ChatRequest,
     ChatResponse,
     ChaosFaultConfig,
-    GatewayStatusResponse
+    GatewayStatusResponse,
+    BreakerEvent
 )
-from gateway.router import SelfHealingRouter
+from gateway.router import SelfHealingRouter, AllProvidersFailed
 from gateway.shopping_service import ShoppingAssistantService
 from gateway.chaos import chaos_engine
 from gateway.metrics import get_latest_metrics, CONTENT_TYPE_LATEST
+from gateway.circuit_breaker import recent_events
+from gateway.providers import ProviderAdapter
+
+STATIC_DIR = Path(__file__).parent / "static"
+VERSION = "1.1.0"
 
 logging.basicConfig(
     level=logging.INFO,
@@ -38,7 +48,13 @@ async def lifespan(app: FastAPI):
 
     if settings.use_redis:
         try:
-            r = redis.from_url(settings.redis_url, socket_timeout=2.0)
+            # Short timeouts: the breaker runs on the request path, and a slow Redis
+            # should degrade to the in-memory breaker quickly, not stall every request.
+            r = redis.from_url(
+                settings.redis_url,
+                socket_timeout=settings.redis_socket_timeout,
+                socket_connect_timeout=settings.redis_socket_timeout,
+            )
             r.ping()
             redis_client = r
             logger.info(f"Connected to Redis at {settings.redis_url}")
@@ -55,21 +71,33 @@ async def lifespan(app: FastAPI):
     logger.info("Shutting down ShopSplain Gateway...")
 
 
-from fastapi.responses import HTMLResponse
-from gateway.dashboard import get_dashboard_html
-
 app = FastAPI(
     title="ShopSplain AI Shopping Gateway",
     description="Self-Healing Multi-Provider LLM Gateway with Redis Circuit Breaker & Chaos Testing",
-    version="1.0.0",
+    version=VERSION,
     lifespan=lifespan
 )
 
-@app.get("/", response_class=HTMLResponse)
-@app.get("/dashboard", response_class=HTMLResponse)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+async def serve_landing():
+    """Landing page: what ShopSplain is, with a live break-it demo."""
+    return FileResponse(STATIC_DIR / "landing.html", media_type="text/html")
+
+
+@app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
 async def serve_dashboard():
-    """Serves the interactive ShopSplain web dashboard."""
-    return HTMLResponse(content=get_dashboard_html())
+    """Operator console for breakers, chaos and analysis."""
+    return FileResponse(STATIC_DIR / "dashboard.html", media_type="text/html")
+
+
+@app.get("/demo-store", response_class=HTMLResponse, include_in_schema=False)
+async def serve_demo_store():
+    """Sample product pages for trying the Chrome extension."""
+    return FileResponse(STATIC_DIR / "demo-store.html", media_type="text/html")
+
 
 # Enable CORS for Chrome Extension and local web dashboards
 app.add_middleware(
@@ -81,18 +109,22 @@ app.add_middleware(
 )
 
 
+def _redis_alive() -> bool:
+    if not redis_client:
+        return False
+    try:
+        return bool(redis_client.ping())
+    except Exception:
+        return False
+
+
 @app.get("/health")
 async def health_check():
-    redis_alive = False
-    if redis_client:
-        try:
-            redis_alive = bool(redis_client.ping())
-        except Exception:
-            redis_alive = False
     return {
         "status": "healthy",
         "service": "ShopSplain Gateway",
-        "redis_connected": redis_alive
+        "version": VERSION,
+        "redis_connected": _redis_alive()
     }
 
 
@@ -113,6 +145,8 @@ async def analyze_product(product: ProductData):
         raise HTTPException(status_code=503, detail="Gateway not fully initialized")
     try:
         return await shopping_service.analyze_product(product)
+    except AllProvidersFailed as e:
+        raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:
         logger.error(f"Error analyzing product: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -125,11 +159,15 @@ async def chat_endpoint(request: ChatRequest):
     """
     if not shopping_service:
         raise HTTPException(status_code=503, detail="Gateway not fully initialized")
+    if not request.messages:
+        raise HTTPException(status_code=422, detail="messages must contain at least one message")
     try:
         return await shopping_service.chat_about_product(
             messages=request.messages,
             product=request.product_context
         )
+    except AllProvidersFailed as e:
+        raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:
         logger.error(f"Error in chat endpoint: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -149,12 +187,20 @@ async def get_gateway_status():
         for name, cb in router.circuit_breakers.items()
     }
     return GatewayStatusResponse(
-        gateway_version="1.0.0",
+        gateway_version=VERSION,
         circuit_breakers=cb_statuses,
         active_routing_rules=settings.routing_chains,
         chaos_active=len(chaos_engine.get_active_faults()) > 0,
-        active_faults=chaos_engine.get_active_faults()
+        active_faults=chaos_engine.get_active_faults(),
+        providers_live={name: ProviderAdapter.is_live(name) or name == "mock" for name in router.circuit_breakers},
+        redis_connected=_redis_alive()
     )
+
+
+@app.get("/api/events", response_model=List[BreakerEvent])
+async def get_breaker_events(limit: int = Query(30, ge=1, le=200)):
+    """Most recent circuit breaker transitions across all gateway instances, newest first."""
+    return recent_events(redis_client, limit=limit)
 
 
 @app.post("/api/circuit-breaker/reset")
@@ -176,7 +222,12 @@ async def reset_circuit_breaker(provider: Optional[str] = Query(None, descriptio
         raise HTTPException(status_code=404, detail=f"Provider '{provider}' not found")
 
 
-@app.post("/api/chaos/inject")
+def _require_chaos():
+    if not settings.enable_chaos:
+        raise HTTPException(status_code=403, detail="Chaos testing is disabled on this gateway (ENABLE_CHAOS=false)")
+
+
+@app.post("/api/chaos/inject", dependencies=[Depends(_require_chaos)])
 async def inject_chaos(config: ChaosFaultConfig):
     """
     Inject synthetic chaos fault (latency, 500 error, 429 rate limit, timeout, force open)
@@ -186,6 +237,8 @@ async def inject_chaos(config: ChaosFaultConfig):
         if config.provider in router.circuit_breakers:
             router.circuit_breakers[config.provider].force_trip()
             return {"message": f"Circuit breaker for '{config.provider}' forcefully set to OPEN"}
+    if config.provider and config.provider != "all" and router and config.provider not in router.circuit_breakers:
+        raise HTTPException(status_code=404, detail=f"Provider '{config.provider}' not found")
     chaos_engine.inject_fault(config)
     return {"message": f"Fault '{config.fault_type}' injected successfully for '{config.provider or 'all'}'", "config": config}
 
@@ -196,10 +249,12 @@ async def get_chaos_status():
     return {"active_faults": chaos_engine.get_active_faults()}
 
 
-@app.post("/api/chaos/clear")
-async def clear_chaos():
-    """Clears all active chaos faults."""
-    chaos_engine.clear_faults()
+@app.post("/api/chaos/clear", dependencies=[Depends(_require_chaos)])
+async def clear_chaos(provider: Optional[str] = Query(None, description="Clear only this provider's fault")):
+    """Clears active chaos faults: one provider's, or all of them."""
+    chaos_engine.clear_faults(provider)
+    if provider:
+        return {"message": f"Chaos fault cleared for '{provider}'"}
     return {"message": "All chaos faults cleared successfully"}
 
 
@@ -211,4 +266,6 @@ async def trigger_health_probe(provider: str = Query(..., description="Provider 
     """
     if not router:
         raise HTTPException(status_code=503, detail="Gateway not ready")
+    if provider not in router.circuit_breakers:
+        raise HTTPException(status_code=404, detail=f"Provider '{provider}' not found")
     return await router.probe_provider_health(provider)

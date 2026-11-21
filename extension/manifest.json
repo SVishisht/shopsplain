@@ -1,17 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "ShopSplain - AI Shopping Assistant & Self-Healing Gateway",
-  "version": "1.0.0",
-  "description": "AI Shopping Assistant powered by a self-healing multi-provider LLM gateway with Redis circuit breakers.",
+  "name": "ShopSplain: should you buy it?",
+  "version": "1.1.0",
+  "description": "Reads the product page you're on and tells you whether to buy it, wait, or walk away. Backed by a self-healing multi-provider AI gateway.",
   "permissions": [
     "activeTab",
-    "scripting",
     "storage"
   ],
   "host_permissions": [
     "http://localhost:8000/*",
-    "http://127.0.0.1:8000/*",
-    "*://*/*"
+    "http://127.0.0.1:8000/*"
   ],
   "action": {
     "default_popup": "popup.html",
@@ -27,9 +25,16 @@
   },
   "content_scripts": [
     {
-      "matches": ["*://*/*"],
-      "js": ["content.js"],
-      "css": ["content.css"],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
       "run_at": "document_idle"
     }
   ],
@@ -37,5 +42,20 @@
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
-  }
+  },
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "drawer.css",
+        "fonts/*.woff2"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
 }

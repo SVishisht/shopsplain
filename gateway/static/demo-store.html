@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aisle Nine (demo shop for ShopSplain)</title>
+  <meta property="og:type" content="product">
+  <script type="application/ld+json" id="product-ld">{}</script>
+  <style>
+    /* A deliberately ordinary-looking shop, so the ShopSplain tag reads as
+       something sitting on top of a third-party site. */
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2328; background: #fff; }
+    .notice { background: #fff4d6; color: #5c4400; text-align: center; padding: 0.55rem 1rem; font-size: 14px; }
+    .notice a { color: inherit; }
+    header { border-bottom: 1px solid #e6e6e6; }
+    .bar { max-width: 1080px; margin: 0 auto; padding: 1rem 1.25rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .shop { font-weight: 800; font-size: 1.35rem; letter-spacing: -0.02em; }
+    .shop span { color: #c2410c; }
+    nav { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+    nav button { font: inherit; font-size: 14px; border: 1px solid #d0d7de; background: #fff; border-radius: 999px; padding: 0.35rem 0.85rem; cursor: pointer; }
+    nav button[aria-pressed="true"] { background: #1f2328; color: #fff; border-color: #1f2328; }
+    main { max-width: 1080px; margin: 0 auto; padding: 2rem 1.25rem 6rem; }
+    .crumbs { font-size: 13px; color: #656d76; margin-bottom: 1.25rem; }
+    .product { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 2.5rem; }
+    .photo { aspect-ratio: 1; border-radius: 12px; background: #f3f4f6; display: grid; place-items: center; color: #8b949e; font-size: 14px; }
+    .photo svg { width: 46%; height: auto; color: #57606a; }
+    h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 0.4rem; }
+    .seller { font-size: 14px; color: #656d76; margin: 0 0 0.75rem; }
+    .stars { color: #b45309; font-size: 15px; }
+    .stars small { color: #656d76; }
+    .price { display: flex; align-items: baseline; gap: 0.7rem; margin: 1rem 0; flex-wrap: wrap; }
+    .price b { font-size: 2rem; }
+    .price s { color: #656d76; }
+    .save { font-size: 13px; font-weight: 700; color: #15803d; background: #dcfce7; padding: 0.15rem 0.5rem; border-radius: 6px; }
+    ul.features { padding-left: 1.2rem; margin: 0 0 1.5rem; }
+    .buy { font: inherit; font-weight: 700; background: #c2410c; color: #fff; border: 0; padding: 0.8rem 1.6rem; border-radius: 8px; cursor: not-allowed; opacity: 0.9; }
+    .reviews { margin-top: 3rem; border-top: 1px solid #e6e6e6; padding-top: 2rem; max-width: 760px; }
+    .review { padding: 1rem 0; border-bottom: 1px solid #f0f0f0; }
+    .review-head { display: flex; gap: 0.75rem; align-items: baseline; flex-wrap: wrap; font-size: 14px; }
+    .verified { color: #15803d; font-weight: 600; font-size: 12px; }
+    .unverified { color: #8b949e; font-size: 12px; }
+    .review p { margin: 0.3rem 0 0; }
+    .hint { font-size: 14px; color: #656d76; margin-top: 1.5rem; }
+    @media (max-width: 760px) { .product { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="notice">Aisle Nine is a pretend shop for trying the ShopSplain extension. Nothing here is for sale. <a href="/">What's ShopSplain?</a></div>
+  <header>
+    <div class="bar">
+      <div class="shop">Aisle<span>Nine</span></div>
+      <nav aria-label="Products" id="nav"></nav>
+    </div>
+  </header>
+  <main>
+    <div class="crumbs" id="crumbs">Home</div>
+    <div class="product">
+      <div class="photo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M3 7h18l-2 13H5L3 7Z"/><path d="M8 7a4 4 0 0 1 8 0"/></svg>
+      </div>
+      <div>
+        <h1 id="title"></h1>
+        <p class="seller" id="seller"></p>
+        <div class="stars" id="stars"></div>
+        <div class="price"><b id="price"></b><s id="orig"></s><span class="save" id="save"></span></div>
+        <ul class="features" id="features"></ul>
+        <button class="buy" type="button" disabled>Add to basket</button>
+        <p class="hint">With the ShopSplain extension loaded, a "Should I buy it?" tag appears in the bottom-right corner. Without it, try the same products on the <a href="/">ShopSplain home page</a>.</p>
+      </div>
+    </div>
+    <section class="reviews" aria-labelledby="rev-title">
+      <h2 id="rev-title">Customer reviews</h2>
+      <div id="reviews"></div>
+    </section>
+  </main>
+
+  <script src="/static/demo-data.js"></script>
+  <script>
+  (function () {
+    "use strict";
+    const DEMO = window.SHOPSPLAIN_DEMO;
+    const $ = (id) => document.getElementById(id);
+    const money = (v, c) => new Intl.NumberFormat("en-US", { style: "currency", currency: c || "USD" }).format(v);
+    const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+    function show(item) {
+      const p = item.product;
+      document.title = `${p.title} | Aisle Nine (demo)`;
+      $("crumbs").textContent = `Home / Electronics / ${item.label}`;
+      $("title").textContent = p.title;
+      $("seller").textContent = `Sold by ${p.seller}`;
+      $("stars").replaceChildren(`★ ${p.rating.toFixed(1)} `, el("small", null, `(${p.review_count.toLocaleString("en-US")} ratings)`));
+      $("price").textContent = money(p.price, p.currency);
+      $("orig").textContent = p.original_price ? money(p.original_price, p.currency) : "";
+      const off = p.original_price ? Math.round((1 - p.price / p.original_price) * 100) : 0;
+      $("save").textContent = off > 0 ? `Save ${off}%` : "";
+      $("save").hidden = off <= 0;
+      $("features").replaceChildren(...(p.features || []).map((f) => el("li", null, f)));
+      $("reviews").replaceChildren(...(p.reviews || []).map((r, i) => {
+        const card = el("article", "review");
+        const head = el("div", "review-head");
+        head.append(el("strong", null, "★".repeat(Math.round(r.rating)) + "☆".repeat(5 - Math.round(r.rating))),
+          el("span", null, r.title),
+          el("span", r.verified_purchase ? "verified" : "unverified", r.verified_purchase ? "Verified purchase" : "Unverified"));
+        card.append(head, el("p", null, r.content));
+        return card;
+      }));
+
+      // Publish schema.org Product data, the way real shops do. ShopSplain's
+      // extension reads this (verifiedPurchase is a non-standard hint it honours).
+      $("product-ld").textContent = JSON.stringify({
+        "@context": "https://schema.org", "@type": "Product",
+        name: p.title, brand: { "@type": "Brand", name: p.seller },
+        offers: {
+          "@type": "Offer", price: p.price, priceCurrency: p.currency || "USD",
+          priceSpecification: p.original_price ? [{ "@type": "UnitPriceSpecification", priceType: "https://schema.org/ListPrice", price: p.original_price }] : undefined,
+        },
+        aggregateRating: { "@type": "AggregateRating", ratingValue: p.rating, reviewCount: p.review_count },
+        review: (p.reviews || []).map((r) => ({
+          "@type": "Review", name: r.title, reviewBody: r.content, verifiedPurchase: r.verified_purchase,
+          reviewRating: { "@type": "Rating", ratingValue: r.rating },
+        })),
+        additionalProperty: (p.features || []).map((f) => ({ "@type": "PropertyValue", name: "feature", value: f })),
+      });
+      document.querySelectorAll("#nav button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.key === item.key)));
+      history.replaceState(null, "", `#${item.key}`);
+    }
+
+    DEMO.forEach((item) => {
+      const b = el("button", null, item.label);
+      b.type = "button"; b.dataset.key = item.key;
+      b.addEventListener("click", () => show(item));
+      $("nav").append(b);
+    });
+    show(DEMO.find((d) => `#${d.key}` === location.hash) || DEMO[0]);
+  })();
+  </script>
+</body>
+</html>

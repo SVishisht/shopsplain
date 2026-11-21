@@ -1,38 +1,139 @@
 # ShopSplain
 
-A Chrome extension that reads the product page you're on and tells you whether
-the deal is any good, backed by a small LLM gateway that keeps answering when a
-provider goes down.
+**Should you buy it?** ShopSplain reads the product page you're on (the price, the reviews, the small print) and tells you in one line whether to buy it, wait, or walk away.
 
-The gateway (FastAPI) routes each request through a chain of providers
-(OpenAI, Anthropic, Gemini, Groq) using LiteLLM. A circuit breaker per provider,
-stored in Redis, stops sending traffic to one that keeps failing and lets a few
-probe requests through once it has cooled down. If no provider is available, a
-local mock answers instead. There's also a chaos endpoint for injecting faults
-and a `/metrics` endpoint for Prometheus.
+It gets that answer from four AI engines through a self-healing gateway. When one engine fails, the request moves to the next one, and a Redis-backed circuit breaker stops sending traffic to the broken engine until it has proved it's healthy again.
 
-## Running it
+![ShopSplain landing page: a verdict receipt for Sony headphones, printed by Anthropic after OpenAI failed](docs/screenshots/landing.png)
+
+## Try it in two minutes
+
+```bash
+cp .env.example .env            # optional: add API keys for live AI answers
+docker compose up -d --build    # gateway + Redis + Prometheus
+```
+
+Then open:
+
+| Page | What it's for |
+| :--- | :--- |
+| <http://localhost:8000/> | The landing page. Pull the plug on any AI engine and print a verdict to watch it reroute. |
+| <http://localhost:8000/dashboard> | Operator console: every breaker, fault injection, health probes, a traffic generator and an event timeline. |
+| <http://localhost:8000/demo-store> | A pretend shop with three products, for trying the Chrome extension. |
+| <http://localhost:8000/docs> | Interactive API reference. |
+| <http://localhost:8000/metrics> | Prometheus metrics (Prometheus itself runs on <http://localhost:9090>). |
+
+No API keys? Everything still works. Engines without a key are answered by the **offline rules engine**, and every response says so (`"simulated": true`), so nothing passes off rules-engine output as an LLM's.
+
+Without Docker:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-pytest -q
-uvicorn gateway.main:app --port 8000
+uvicorn gateway.main:app --port 8000      # uses Redis on localhost:6379 if it's running, in-memory breakers if not
 ```
 
-Or with Docker (gateway, Redis and Prometheus):
+## The Chrome extension
+
+1. Open `chrome://extensions`, switch on **Developer mode**, choose **Load unpacked** and select the `extension/` folder.
+2. Visit a product page (Amazon, Walmart, eBay, Best Buy, or any shop that publishes schema.org product data), or the [demo store](http://localhost:8000/demo-store).
+3. Click the **Should I buy it?** tag in the corner.
+
+![The extension's verdict drawer on the demo store, flagging counterfeit-priced earbuds with manufactured reviews](docs/screenshots/extension.png)
+
+The tag only appears on pages that look like product pages. Its drawer lives in a shadow root, so the shop's CSS can't restyle it and model output is always inserted as text, never HTML. Gateway calls go through the extension's service worker, which avoids mixed-content and private-network blocks. The gateway address can be changed on the popup's Gateway tab.
+
+## How the gateway stays up
+
+```mermaid
+stateDiagram-v2
+    [*] --> CLOSED
+    CLOSED --> OPEN: 3 failures in a row
+    OPEN --> HALF_OPEN: cooldown (5 s) elapses
+    HALF_OPEN --> CLOSED: 2 canary requests succeed
+    HALF_OPEN --> OPEN: any canary fails
+```
+
+Each task has an ordered chain of engines (`config.py`):
+
+| Task | Chain |
+| :--- | :--- |
+| `product_analysis` | openai, anthropic, gemini, mock |
+| `sentiment_audit` | anthropic, openai, gemini, mock |
+| `price_check` | gemini, openai, mock |
+| `chat` | openai, gemini, anthropic, mock |
+
+The router uses the first engine whose breaker admits the request. Failures are recorded against that engine and the request moves on, so the caller gets one answer plus a `failover_history` explaining what was skipped.
+
+![Operator dashboard with OpenAI tripped and traffic flowing to Anthropic](docs/screenshots/dashboard.png)
+
+### Design decisions
+
+- **One atomic Lua script per breaker operation.** Read-decide-write happens inside Redis, so any number of gateway replicas agree on state. There's no window where two instances both see "2 failures" and both trip, or where one wipes another's canary count.
+- **Redis's clock, not each server's.** Cooldowns are measured with `TIME` inside the script, so replicas with skewed clocks still agree on when an engine may be retried.
+- **Canary slots, not a free-for-all.** In `HALF_OPEN` only `CB_HALF_OPEN_MAX_CALLS` requests (default 1) reach a recovering engine at once; the rest fail over. A slot is a lease that expires after `CB_CANARY_LEASE_SECONDS`, so a canary that crashes mid-request can't wedge the breaker in `HALF_OPEN` forever.
+- **Degrade, don't stall.** Redis calls use a 0.5 s timeout. If Redis is unreachable each replica falls back to an in-memory breaker with identical rules, and switches back when Redis returns (`storage` in `/api/providers/status` shows which is in use).
+- **An event stream for free.** Every transition is appended to a capped Redis stream (`cb:events`) inside the same script, which powers `/api/events`, the dashboard timeline and the landing page's narration.
+- **Honest fallbacks.** The last engine in every chain is a deterministic rules engine (`rules_engine.py`) that scores rating confidence, discount sanity and fake-review signals: unverified buyers, incentivised reviews, copy-pasted praise and polarised ratings. It's what makes the project usable offline, and it is always labelled.
+
+## API
+
+| Method | Path | Purpose |
+| :--- | :--- | :--- |
+| `POST` | `/api/analyze-product` | Verdict, score, deal check and fake-review risk for a product |
+| `POST` | `/api/chat` | Questions about a product |
+| `GET` | `/api/providers/status` | Every breaker's state, counters, storage and whether the engine is live or simulated |
+| `GET` | `/api/events` | Recent breaker transitions across all replicas |
+| `POST` | `/api/circuit-breaker/reset` | Close one breaker (`?provider=`) or all |
+| `POST` | `/api/health-probe?provider=` | Send one probe; it counts as a canary result |
+| `POST` | `/api/chaos/inject` | Inject `error`, `rate_limit`, `latency`, `timeout` or `force_open` |
+| `POST` | `/api/chaos/clear` | Clear one provider's fault (`?provider=`) or all |
+| `GET` | `/health`, `/metrics` | Liveness, Prometheus |
+
+Prometheus metric names (`llm_requests_total`, `llm_request_duration_seconds`, `circuit_breaker_state`, `circuit_breaker_transitions_total`, `failover_events_total`, `active_inflight_requests`) are stable; dashboards and scrape configs depend on them.
+
+## Configuration
+
+All settings are environment variables or `.env` entries; see [`.env.example`](.env.example) for the full list. The ones you're most likely to change:
+
+| Variable | Default | Meaning |
+| :--- | :--- | :--- |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY` | empty | Live engines. Missing keys are simulated. |
+| `SIMULATE_MISSING_PROVIDERS` | `true` | `false` skips engines without keys instead of simulating them |
+| `CB_FAILURE_THRESHOLD` / `CB_COOLDOWN_SECONDS` / `CB_SUCCESS_THRESHOLD` | 3 / 5.0 / 2 | Breaker rules |
+| `CB_HALF_OPEN_MAX_CALLS` | 1 | Concurrent canary requests while recovering |
+| `ENABLE_CHAOS` | `true` | Chaos endpoints have no auth: turn them off anywhere real users depend on the gateway |
+
+## Tests
 
 ```bash
-docker compose up -d --build
+pytest -q                                            # 60 tests, no network or API keys needed
+docker compose up -d --build && ./scripts/smoke_test.sh   # end-to-end check of the full stack
 ```
 
-API keys go in `.env` (see `.env.example`). Without any keys the mock provider
-answers everything.
+They run against `fakeredis` with Lua support, so the real breaker script is exercised. Coverage includes every state transition in both Redis and in-memory modes, two breaker instances racing on one Redis (exactly one trip, exactly one promotion to `HALF_OPEN`), canary slot limits and lease expiry, races under simulated network latency, Redis outage fallback and recovery, the rules engine's verdicts, failover routing, chaos injection and every API endpoint. See [docs/TESTING.md](docs/TESTING.md) for the Docker smoke test and the manual extension checklist.
 
-## Extension
+## Layout
 
-Open `chrome://extensions`, turn on Developer mode, choose Load unpacked and
-pick the `extension/` folder. Then open a product page, or the demo page served
-by the gateway.
+```
+gateway/
+  main.py             FastAPI app and routes
+  circuit_breaker.py  Lua-scripted Redis breaker + in-memory twin
+  router.py           Task chains, failover, health probes
+  providers.py        LiteLLM adapter; routes keyless engines to the rules engine
+  rules_engine.py     Offline product analysis and chat
+  shopping_service.py Prompts, JSON parsing, response shaping
+  chaos.py            Fault injection
+  metrics.py          Prometheus metrics
+  static/             Landing page, dashboard, demo store, shared CSS/JS, fonts
+extension/            Chrome extension (Manifest V3)
+tests/                pytest suite
+```
 
-Work in progress.
+## Known limits
+
+- Chaos faults are held in each gateway process's memory, not in Redis. With several replicas, inject a fault on each one, or put them behind a single instance for demos. Breaker state *is* shared.
+- The rules engine can judge discounts only against the list price on the page; it has no price history, and it can't suggest alternatives offline.
+- The Redis client is synchronous. Short timeouts keep the event loop responsive, but a move to `redis.asyncio` would remove the blocking entirely.
+
+Fonts: Big Shoulders Display and Hanken Grotesk, both under the SIL Open Font License (`gateway/static/fonts/OFL-LICENSE.txt`).

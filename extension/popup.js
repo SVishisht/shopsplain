@@ -1,4 +1,16 @@
-const GATEWAY_BASE = "http://localhost:8000";
+const DEFAULT_GATEWAY = "http://localhost:8000";
+let GATEWAY_BASE = DEFAULT_GATEWAY;
+const ENGINE_NAMES = { openai: "OpenAI", anthropic: "Anthropic", gemini: "Gemini", groq: "Groq", mock: "Offline rules" };
+const STATE_WORDS = { CLOSED: "Working", OPEN: "Resting", HALF_OPEN: "Testing" };
+
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v; else if (k === "text") n.textContent = v; else n.setAttribute(k, v);
+  }
+  kids.flat().forEach((k) => k != null && n.append(k));
+  return n;
+}
 
 let currentProduct = null;
 let chatMessages = [];
@@ -132,45 +144,36 @@ async function checkGatewayHealth() {
     if (res.ok) {
       const data = await res.json();
       gatewayStatusPill.className = "status-pill online";
-      gatewayStatusText.innerText = data.redis_connected ? "Gateway Online (Redis)" : "Gateway Online (In-Memory)";
+      gatewayStatusText.innerText = data.redis_connected ? "Gateway online" : "Online, no Redis";
       return true;
     }
   } catch (e) {
     gatewayStatusPill.className = "status-pill offline";
-    gatewayStatusText.innerText = "Gateway Offline";
+    gatewayStatusText.innerText = "Gateway offline";
   }
   return false;
 }
 
 // Product Detection
 function detectProductFromPage() {
-  try {
-    if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.query) {
-      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        if (tabs && tabs[0] && tabs[0].id) {
-          chrome.tabs.sendMessage(tabs[0].id, { action: "GET_PRODUCT_DATA" }, (response) => {
-            if (chrome.runtime.lastError || !response || !response.data || !response.data.title) {
-              setProduct(DEMO_PRESETS.sony);
-            } else {
-              setProduct(response.data);
-            }
-          });
-          return;
-        }
-        setProduct(DEMO_PRESETS.sony);
-      });
-      return;
-    }
-  } catch (e) {
-    console.warn("Chrome tabs query failed:", e);
-  }
-  setProduct(DEMO_PRESETS.sony);
+  const fallback = () => { demoSelect.value = "sony"; setProduct(DEMO_PRESETS.sony); analyzeProduct(); };
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    const tab = tabs && tabs[0];
+    if (!tab || tab.id == null) return fallback();
+    chrome.tabs.sendMessage(tab.id, { action: "GET_PRODUCT_DATA" }, (response) => {
+      if (chrome.runtime.lastError || !response || !response.data || !response.data.title) return fallback();
+      setProduct(response.data);
+      analyzeProduct();
+    });
+  });
 }
 
 function setProduct(product) {
   currentProduct = product;
   productTitle.innerText = product.title || "Detected Product";
-  productPrice.innerText = product.price ? `${product.currency || "$"}${product.price}` : "Price N/A";
+  productPrice.innerText = product.price != null
+    ? new Intl.NumberFormat(undefined, { style: "currency", currency: product.currency || "USD" }).format(product.price)
+    : "No price found";
   productRating.innerText = product.rating ? `${product.rating} ★ (${product.review_count || 0})` : "Rating N/A";
   chatContextName.innerText = product.title ? product.title.substring(0, 40) + "..." : "Product";
 }
@@ -194,7 +197,21 @@ async function analyzeProduct() {
     const data = await res.json();
     renderAnalysis(data);
   } catch (err) {
-    alert(`Could not connect to Gateway at ${GATEWAY_BASE}. Run 'uvicorn gateway.main:app' to start it!`);
+    // Clear everything from the last verdict so nothing stale is shown.
+    verdictText.innerText = "Offline";
+    verdictText.style.color = "";
+    verdictSubtitle.innerText = "No verdict without a gateway";
+    scoreNumber.innerText = "–";
+    radialProgress.style.strokeDashoffset = 188.5;
+    dealText.innerText = "–";
+    fakeReviewText.innerText = "–";
+    prosList.replaceChildren();
+    consList.replaceChildren();
+    telemetryProvider.innerText = "–";
+    telemetryLatency.innerText = "–";
+    telemetryFailover.innerText = "–";
+    analysisSummary.innerText = `Couldn't reach the gateway at ${GATEWAY_BASE}. Start it with "docker compose up -d", or set its address on the Gateway tab.`;
+    analysisResults.classList.remove("hidden");
   } finally {
     btnAnalyze.disabled = false;
     analysisLoading.classList.add("hidden");
@@ -224,37 +241,34 @@ function renderAnalysis(data) {
   const offset = circumference - (data.score / 100) * circumference;
   radialProgress.style.strokeDashoffset = offset;
 
-  if (data.score >= 80) {
-    radialProgress.style.stroke = "#10b981";
-    verdictText.style.color = "#34d399";
-  } else if (data.score >= 60) {
-    radialProgress.style.stroke = "#38bdf8";
-    verdictText.style.color = "#38bdf8";
-  } else {
-    radialProgress.style.stroke = "#f43f5e";
-    verdictText.style.color = "#fb7185";
-  }
+  const tone = data.score >= 80 ? "#7be0c3" : data.score >= 55 ? "#ffc145" : "#ff5a4e";
+  radialProgress.style.stroke = tone;
+  verdictText.style.color = tone;
 
-  // Pros & Cons
-  prosList.innerHTML = (data.pros || []).map(p => `<li>${p}</li>`).join("");
-  consList.innerHTML = (data.cons || []).map(c => `<li>${c}</li>`).join("");
+  // Pros & cons (model output is untrusted: textContent only)
+  prosList.replaceChildren(...(data.pros || []).map((t) => el("li", { text: t })));
+  consList.replaceChildren(...(data.cons || []).map((t) => el("li", { text: t })));
 
-  // Alternatives Chips
-  alternativesChips.innerHTML = (data.better_alternatives || [])
-    .map(alt => `<span class="alt-chip">🔍 ${alt}</span>`)
-    .join("");
+  const alts = data.better_alternatives || [];
+  alternativesChips.replaceChildren(...alts.map((t) => el("span", { class: "alt-chip", text: t })));
+  document.getElementById("alternatives-card").hidden = alts.length === 0;
 
   // Telemetry
-  telemetryProvider.innerText = `${data.provider_used} (${data.model_used})`;
-  telemetryLatency.innerText = `${data.latency_ms} ms`;
+  const engine = ENGINE_NAMES[data.provider_used] || data.provider_used;
+  telemetryProvider.innerText = data.simulated ? `${engine} (offline rules)` : `${engine}`;
+  telemetryProvider.title = data.simulated
+    ? "No API key for this engine, so the offline rules engine answered in its place."
+    : data.model_used;
+  telemetryLatency.innerText = `${Math.round(data.latency_ms)} ms`;
 
   if (data.failover_occurred) {
     telemetryFailover.className = "t-value warn";
-    telemetryFailover.innerText = `YES (${data.failover_history.length} failover)`;
+    telemetryFailover.innerText = `Skipped ${data.failover_history.length}`;
     telemetryFailover.title = data.failover_history.join("\n");
   } else {
     telemetryFailover.className = "t-value ok";
-    telemetryFailover.innerText = "Primary Healthy";
+    telemetryFailover.innerText = "First choice";
+    telemetryFailover.title = "";
   }
 
   analysisResults.classList.remove("hidden");
@@ -283,10 +297,10 @@ async function sendChatMessage(customText = null) {
 
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    appendChatBubble("assistant", data.reply);
+    appendChatBubble("assistant", data.simulated ? `${data.reply}\n\n(Offline rules engine)` : data.reply);
     chatMessages.push({ role: "assistant", content: data.reply });
   } catch (err) {
-    appendChatBubble("assistant", `⚠️ Gateway Error: ${err.message}. Is gateway running?`);
+    appendChatBubble("assistant", `Couldn't reach the gateway (${err.message}). Is it running?`);
   }
 }
 
@@ -318,24 +332,17 @@ async function refreshGatewayStatus() {
     if (!res.ok) return;
     const data = await res.json();
 
-    cbCardsGrid.innerHTML = "";
-    for (const [provider, cb] of Object.entries(data.circuit_breakers)) {
-      const stateClass = cb.state.toLowerCase();
-      const unit = document.createElement("div");
-      unit.className = "cb-unit";
-      unit.innerHTML = `
-        <div class="cb-unit-header">
-          <span class="cb-name">${provider}</span>
-          <span class="cb-state-badge ${stateClass}">${cb.state}</span>
-        </div>
-        <div class="cb-unit-stats">
-          <span>Failures: <strong>${cb.failure_count}/${cb.threshold}</strong></span> • 
-          <span>Canary: <strong>${cb.success_count}</strong></span>
-          ${cb.time_until_half_open ? `<div style="color:#fbbf24; margin-top:2px;">Cooldown: ${cb.time_until_half_open.toFixed(1)}s</div>` : ''}
-        </div>
-      `;
-      cbCardsGrid.appendChild(unit);
-    }
+    cbCardsGrid.replaceChildren(...Object.entries(data.circuit_breakers).map(([provider, cb]) => {
+      const stats = el("div", { class: "cb-unit-stats" },
+        el("span", { text: cb.state === "CLOSED" ? `Failures ${cb.failure_count} of ${cb.threshold}` : cb.state === "OPEN"
+          ? `Resting, ${Math.ceil(cb.time_until_half_open || 0)}s left`
+          : `Test passes ${cb.success_count} of ${cb.success_threshold || 2}` }));
+      return el("div", { class: "cb-unit" },
+        el("div", { class: "cb-unit-header" },
+          el("span", { class: "cb-name", text: ENGINE_NAMES[provider] || provider }),
+          el("span", { class: `cb-state-badge ${cb.state.toLowerCase()}`, text: STATE_WORDS[cb.state] || cb.state })),
+        stats);
+    }));
   } catch (e) {
     console.warn("Provider status check error:", e);
   }
@@ -424,7 +431,37 @@ setInterval(() => {
   }
 }, 3000);
 
+// Gateway address setting
+const gatewayForm = document.getElementById("gateway-form");
+const gatewayInput = document.getElementById("gateway-url");
+gatewayForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  let url;
+  try { url = new URL(gatewayInput.value.trim() || DEFAULT_GATEWAY); }
+  catch (_) { logChaos("That isn't a valid address.", "err"); return; }
+  const origin = url.origin;
+  const isDefault = /^http:\/\/(localhost|127\.0\.0\.1):8000$/.test(origin);
+  if (!isDefault) {
+    // Other hosts need an extra permission, granted once by the user.
+    const granted = await chrome.permissions.request({ origins: [`${origin}/*`] });
+    if (!granted) { logChaos(`Permission to reach ${origin} was not granted.`, "err"); return; }
+  }
+  await chrome.storage.sync.set({ gatewayUrl: origin });
+  applyGateway(origin);
+  logChaos(`Gateway set to ${origin}.`, "succ");
+  checkGatewayHealth();
+});
+
+function applyGateway(origin) {
+  GATEWAY_BASE = origin;
+  gatewayInput.value = origin;
+  document.getElementById("open-dashboard").href = `${origin}/dashboard`;
+}
+
 // Initialize on open
-checkGatewayHealth();
-setProduct(DEMO_PRESETS.sony);
-analyzeProduct();
+(async () => {
+  const { gatewayUrl } = await chrome.storage.sync.get("gatewayUrl");
+  applyGateway(gatewayUrl || DEFAULT_GATEWAY);
+  await checkGatewayHealth();
+  detectProductFromPage();
+})();

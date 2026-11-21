@@ -11,6 +11,8 @@ from gateway.schemas import (
     ChatResponse
 )
 from gateway.router import SelfHealingRouter
+from gateway import rules_engine
+from gateway.rules_engine import PRODUCT_MARKER
 
 logger = logging.getLogger("shopsplain.shopping_service")
 
@@ -50,13 +52,19 @@ class ShoppingAssistantService:
 
         raw_content = gateway_result["content"]
         parsed_data = self._parse_json_safe(raw_content)
+        if not parsed_data.get("verdict"):
+            # The model answered but not with usable JSON: fall back to the rules engine
+            # rather than inventing a neutral verdict, and say so.
+            logger.warning("Unparseable analysis from %s; using rules engine", gateway_result["provider_used"])
+            parsed_data = rules_engine.analyze(json.loads(self._product_json(product)))
+            gateway_result["simulated"] = True
 
         return ProductAnalysisResponse(
             verdict=self._map_verdict(parsed_data.get("verdict")),
-            score=int(parsed_data.get("score", 75)),
+            score=max(0, min(100, int(parsed_data.get("score", 50) or 50))),
             summary=parsed_data.get("summary", "Analysis completed."),
-            pros=parsed_data.get("pros", ["Good overall performance"]),
-            cons=parsed_data.get("cons", ["Standard warranty limitations"]),
+            pros=parsed_data.get("pros", []),
+            cons=parsed_data.get("cons", []),
             deal_assessment=self._map_deal(parsed_data.get("deal_assessment")),
             fake_review_risk=self._map_fake_risk(parsed_data.get("fake_review_risk")),
             fake_review_rationale=parsed_data.get("fake_review_rationale", "Normal customer review distribution."),
@@ -67,7 +75,8 @@ class ShoppingAssistantService:
             latency_ms=gateway_result["latency_ms"],
             failover_occurred=gateway_result["failover_occurred"],
             failover_history=gateway_result["failover_history"],
-            circuit_breaker_states=gateway_result.get("circuit_breaker_states", {})
+            circuit_breaker_states=gateway_result.get("circuit_breaker_states", {}),
+            simulated=gateway_result.get("simulated", False)
         )
 
     async def chat_about_product(
@@ -78,12 +87,16 @@ class ShoppingAssistantService:
         """
         Handles interactive conversational Q&A about a specific product.
         """
-        sys_prompt = "You are ShopSplain, a helpful shopping assistant."
+        sys_prompt = (
+            "You are ShopSplain, a helpful shopping assistant. Answer in two or three plain "
+            "sentences, be honest about weaknesses, and never invent specifications."
+        )
         if product:
             sys_prompt += (
                 f"\nContext: User is currently viewing: '{product.title}', priced at {product.currency or '$'}{product.price}. "
                 f"Rating: {product.rating or 'N/A'}/5 from {product.review_count or 0} reviews. "
                 f"Features: {', '.join(product.features[:5])}."
+                f"\n{PRODUCT_MARKER} {self._product_json(product)}"
             )
 
         payload_messages = [{"role": "system", "content": sys_prompt}]
@@ -99,9 +112,11 @@ class ShoppingAssistantService:
         return ChatResponse(
             reply=gateway_result["content"],
             provider_used=gateway_result["provider_used"],
+            model_used=gateway_result.get("model_used", "unknown"),
             latency_ms=gateway_result["latency_ms"],
             failover_occurred=gateway_result["failover_occurred"],
-            failover_history=gateway_result["failover_history"]
+            failover_history=gateway_result["failover_history"],
+            simulated=gateway_result.get("simulated", False)
         )
 
     def _construct_analysis_prompt(self, p: ProductData) -> str:
@@ -137,7 +152,16 @@ Features:
 {features_snippet}
 Sample Reviews / Feedback:
 {reviews_snippet}
+
+{PRODUCT_MARKER} {self._product_json(p)}
 """
+
+    @staticmethod
+    def _product_json(p: ProductData) -> str:
+        data = p.model_dump(exclude_none=True)
+        data["reviews"] = data.get("reviews", [])[:12]
+        data["features"] = data.get("features", [])[:10]
+        return json.dumps(data, ensure_ascii=False)
 
     def _parse_json_safe(self, text: str) -> Dict[str, Any]:
         try:

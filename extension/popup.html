@@ -10,28 +10,28 @@
     <!-- Header -->
     <header class="app-header">
       <div class="brand">
-        <span class="brand-icon">🛍️</span>
+        <span class="brand-icon" aria-hidden="true"></span>
         <div class="brand-text">
           <h1>ShopSplain</h1>
-          <span class="brand-tag">Self-Healing Gateway</span>
+          <span class="brand-tag">Should you buy it?</span>
         </div>
       </div>
       <div id="gateway-status-pill" class="status-pill checking" title="Gateway connection state">
         <span class="status-dot"></span>
-        <span id="gateway-status-text">Checking Gateway...</span>
+        <span id="gateway-status-text">Checking gateway…</span>
       </div>
     </header>
 
     <!-- Navigation Tabs -->
     <nav class="nav-tabs">
       <button class="tab-btn active" data-tab="tab-analysis">
-        <span>📊 Analysis</span>
+        <span>Verdict</span>
       </button>
       <button class="tab-btn" data-tab="tab-chat">
-        <span>💬 Assistant</span>
+        <span>Ask</span>
       </button>
       <button class="tab-btn" data-tab="tab-gateway">
-        <span>⚡ Gateway & Chaos</span>
+        <span>Gateway</span>
       </button>
     </nav>
 
@@ -44,8 +44,8 @@
           <div class="product-selector-row">
             <span class="label-muted">ACTIVE ITEM:</span>
             <select id="demo-item-select" class="demo-select" title="Switch product context">
-              <option value="active">Current Web Page Item</option>
-              <option value="sony" selected>Sony WH-1000XM5 (Headphones)</option>
+              <option value="active" selected>This page</option>
+              <option value="sony">Sony WH-1000XM5 (Headphones)</option>
               <option value="macbook">Apple MacBook Pro 16" M3 Max</option>
               <option value="cheap_watch">Ultra FitWatch Pro (High Fake Risk)</option>
             </select>
@@ -60,7 +60,7 @@
           </div>
 
           <button id="btn-analyze" class="primary-btn">
-            <span>✨ Run AI Analysis</span>
+            <span>Analyse again</span>
           </button>
         </div>
 
@@ -96,14 +96,14 @@
           <!-- Quick Decision Badges -->
           <div class="metrics-pills-row">
             <div class="metric-pill" id="deal-pill">
-              <span class="pill-ico">🏷️</span>
+              <span class="pill-ico" aria-hidden="true">Price</span>
               <div class="pill-meta">
                 <span class="pill-title">Price Sanity</span>
                 <span id="deal-text" class="pill-value">Fair Price</span>
               </div>
             </div>
             <div class="metric-pill" id="fake-review-pill">
-              <span class="pill-ico">🛡️</span>
+              <span class="pill-ico" aria-hidden="true">Reviews</span>
               <div class="pill-meta">
                 <span class="pill-title">Review Legitimacy</span>
                 <span id="fake-review-text" class="pill-value">Low Risk</span>
@@ -113,25 +113,25 @@
 
           <!-- Summary Card -->
           <div class="card summary-card">
-            <div class="card-title">💡 Executive Summary</div>
+            <div class="card-title">In short</div>
             <p id="analysis-summary">Loading summary...</p>
           </div>
 
           <!-- Pros & Cons Grid -->
           <div class="pros-cons-grid">
             <div class="pro-con-box pros">
-              <div class="box-header">👍 Key Strengths</div>
+              <div class="box-header">Good</div>
               <ul id="pros-list"></ul>
             </div>
             <div class="pro-con-box cons">
-              <div class="box-header">👎 Watchouts</div>
+              <div class="box-header">Watch out for</div>
               <ul id="cons-list"></ul>
             </div>
           </div>
 
           <!-- Better Alternatives -->
-          <div class="card alternatives-card">
-            <div class="card-title">🔄 Recommended Alternatives</div>
+          <div class="card alternatives-card" id="alternatives-card" hidden>
+            <div class="card-title">Alternatives worth a look</div>
             <div id="alternatives-chips" class="alternatives-chips"></div>
           </div>
 
@@ -146,8 +146,8 @@
               <span id="telemetry-latency" class="t-value">22 ms</span>
             </div>
             <div class="telemetry-col">
-              <span class="t-label">Failover State</span>
-              <span id="telemetry-failover" class="t-value ok">Primary Healthy</span>
+              <span class="t-label">Route</span>
+              <span id="telemetry-failover" class="t-value ok">First choice</span>
             </div>
           </div>
         </div>
@@ -156,34 +156,42 @@
       <!-- TAB 2: SHOPPING CHAT -->
       <section id="tab-chat" class="tab-pane">
         <div class="chat-header-pill">
-          <span>🎯 Context: <strong id="chat-context-name">Sony WH-1000XM5</strong></span>
+          <span>Asking about <strong id="chat-context-name">this product</strong></span>
         </div>
 
         <!-- Quick Prompt Chips -->
         <div class="quick-prompts-bar">
-          <button class="prompt-chip" data-query="Is this price considered fair or should I wait for a sale?">💸 Price Fair?</button>
-          <button class="prompt-chip" data-query="Are there patterns indicating fake or sponsored reviews?">🛡️ Fake Reviews?</button>
-          <button class="prompt-chip" data-query="What are the most common defects buyers complain about?">⚠️ Common Defects?</button>
-          <button class="prompt-chip" data-query="What is the single best alternative in this price bracket?">🔄 Better Option?</button>
+          <button class="prompt-chip" data-query="Is this price fair, or should I wait for a sale?">Is the price fair?</button>
+          <button class="prompt-chip" data-query="Are any of these reviews fake or paid for?">Are the reviews real?</button>
+          <button class="prompt-chip" data-query="What problems do buyers complain about?">What goes wrong?</button>
+          <button class="prompt-chip" data-query="What is a better alternative at this price?">Anything better?</button>
         </div>
 
         <div id="chat-history" class="chat-history">
           <div class="chat-bubble assistant">
-            👋 I'm your ShopSplain co-pilot! Ask me anything about this item—build quality, warranty terms, or competitor comparisons.
+            Ask me about this product: whether the price is fair, whether the reviews are real, or what buyers complain about.
           </div>
         </div>
 
         <div class="chat-input-row">
           <input type="text" id="chat-input" placeholder="Ask about this product..." />
-          <button id="btn-chat-send" class="send-btn" title="Send message">➤</button>
+          <button id="btn-chat-send" class="send-btn" title="Send" aria-label="Send">↑</button>
         </div>
       </section>
 
       <!-- TAB 3: GATEWAY & CHAOS LAB -->
       <section id="tab-gateway" class="tab-pane">
         <div class="lab-hero">
-          <h3>⚡ Self-Healing LLM Gateway</h3>
-          <p>Multi-provider routing with Redis-backed circuit breakers (CLOSED ↔ HALF_OPEN ↔ OPEN), automated failover, and active health-probe recovery.</p>
+          <h3>Every engine has a fuse</h3>
+          <p>Three failures in a row and an engine rests for a few seconds while the next one answers. Two good test answers bring it back.</p>
+          <form id="gateway-form" class="gateway-form">
+            <label for="gateway-url">Gateway address</label>
+            <div class="gateway-row">
+              <input id="gateway-url" type="url" placeholder="http://localhost:8000" spellcheck="false">
+              <button type="submit" class="c-btn btn-slate">Save</button>
+            </div>
+            <a id="open-dashboard" href="http://localhost:8000/dashboard" target="_blank" rel="noopener">Open the full dashboard</a>
+          </form>
         </div>
 
         <!-- Circuit Breakers Grid -->
@@ -194,24 +202,23 @@
         <!-- Chaos Testing Section -->
         <div class="chaos-box">
           <div class="chaos-box-header">
-            <h4>🧪 Chaos Testing & Resilience Validation</h4>
-            <span class="pulse-tag">Live Testing</span>
+            <h4>Break OpenAI on purpose</h4>
           </div>
-          <p class="chaos-desc">Simulate upstream outages or rate limits to witness immediate failover and health probes:</p>
+          <p class="chaos-desc">Then analyse again and watch the answer come from the next engine.</p>
           
           <div class="chaos-actions-grid">
-            <button id="chaos-500" class="c-btn btn-danger">💥 Inject 500 Outage (OpenAI)</button>
-            <button id="chaos-429" class="c-btn btn-amber">⏱️ Inject 429 Rate Limit</button>
-            <button id="chaos-trip" class="c-btn btn-danger">⚡ Force Trip Primary CB</button>
-            <button id="chaos-probe" class="c-btn btn-emerald">🩺 Canary Health Probe</button>
-            <button id="chaos-clear" class="c-btn btn-slate">🧹 Clear All Faults</button>
-            <button id="cb-reset" class="c-btn btn-indigo">🔄 Reset All Breakers</button>
+            <button id="chaos-500" class="c-btn btn-danger">Return 500s</button>
+            <button id="chaos-429" class="c-btn btn-amber">Rate-limit it</button>
+            <button id="chaos-trip" class="c-btn btn-danger">Trip its fuse</button>
+            <button id="chaos-probe" class="c-btn btn-emerald">Send a test probe</button>
+            <button id="chaos-clear" class="c-btn btn-slate">Clear all faults</button>
+            <button id="cb-reset" class="c-btn btn-indigo">Reset all fuses</button>
           </div>
 
           <div class="chaos-console">
-            <div class="console-header">Gateway Event Stream</div>
+            <div class="console-header">Log</div>
             <div id="chaos-log" class="console-body">
-              <div class="c-line info">[00:00:00] Self-healing routing gateway active.</div>
+              
             </div>
           </div>
         </div>

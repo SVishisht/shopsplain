@@ -31,7 +31,11 @@ class ChaosEngine:
         self.faults[key] = fault
         logger.warning(f"Chaos fault injected for '{key}': {fault.fault_type} (p={fault.probability})")
 
-    def clear_faults(self):
+    def clear_faults(self, provider: Optional[str] = None):
+        if provider:
+            self.faults.pop(provider, None)
+            logger.info(f"Chaos fault cleared for '{provider}'.")
+            return
         self.faults.clear()
         logger.info("All chaos faults cleared.")
 
