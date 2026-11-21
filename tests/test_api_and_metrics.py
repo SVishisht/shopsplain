@@ -7,17 +7,24 @@ import gateway.main as main_module
 
 @pytest.fixture
 def client():
-    # Setup testclient with fake redis
-    server = fakeredis.FakeServer()
-    fake_r = fakeredis.FakeRedis(server=server)
-    main_module.redis_client = fake_r
+    """TestClient wired to a fresh fakeredis.
+
+    The app's lifespan connects to Redis on startup, so the fake client is swapped
+    in after startup; otherwise these tests would silently run in-memory breakers.
+    """
     from gateway.router import SelfHealingRouter
     from gateway.shopping_service import ShoppingAssistantService
-    main_module.router = SelfHealingRouter(redis_client=fake_r)
-    main_module.shopping_service = ShoppingAssistantService(router=main_module.router)
+    from gateway.chaos import chaos_engine
 
+    server = fakeredis.FakeServer()
+    fake_r = fakeredis.FakeRedis(server=server)
     with TestClient(app) as c:
+        main_module.redis_client = fake_r
+        main_module.router = SelfHealingRouter(redis_client=fake_r)
+        main_module.shopping_service = ShoppingAssistantService(router=main_module.router)
+        chaos_engine.clear_faults()
         yield c
+        chaos_engine.clear_faults()
 
 
 def test_health_endpoint(client):
@@ -28,12 +35,17 @@ def test_health_endpoint(client):
     assert data["service"] == "ShopSplain Gateway"
 
 
-def test_dashboard_endpoint(client):
+def test_landing_and_dashboard_pages(client):
     res = client.get("/")
     assert res.status_code == 200
-    assert "ShopSplain AI Gateway" in res.text
+    assert "Should you buy it?" in res.text
     res2 = client.get("/dashboard")
     assert res2.status_code == 200
+    assert "ShopSplain AI Gateway" in res2.text
+    assert client.get("/demo-store").status_code == 200
+    for asset in ("shopsplain.css", "gateway-client.js", "receipt.js", "demo-data.js",
+                  "fonts/big-shoulders-display-latin-900-normal.woff2"):
+        assert client.get(f"/static/{asset}").status_code == 200, asset
 
 
 def test_prometheus_metrics_endpoint(client):
@@ -146,3 +158,59 @@ def test_chaos_endpoints(client):
     # Verify cleared
     stat_res2 = client.get("/api/chaos/status")
     assert len(stat_res2.json()["active_faults"]) == 0
+
+
+def test_responses_flag_simulated_answers(client):
+    res = client.post("/api/analyze-product", json={"title": "Test kettle", "price": 30, "rating": 4.2, "review_count": 120})
+    data = res.json()
+    # No API keys in tests, so whichever engine answered, the rules engine produced it
+    assert data["simulated"] is True or data["provider_used"] == "mock"
+    assert data["model_used"] == "shopsplain-rules-v1"
+
+
+def test_events_endpoint_records_transitions(client):
+    client.post("/api/circuit-breaker/reset")
+    client.post("/api/chaos/inject", json={"provider": "gemini", "fault_type": "force_open"})
+    events = client.get("/api/events?limit=5").json()
+    assert events[0]["provider"] == "gemini"
+    assert events[0]["to_state"] == "OPEN"
+    assert events[0]["reason"] == "forced"
+
+
+def test_clear_single_provider_fault(client):
+    client.post("/api/chaos/inject", json={"provider": "openai", "fault_type": "error"})
+    client.post("/api/chaos/inject", json={"provider": "anthropic", "fault_type": "error"})
+    client.post("/api/chaos/clear?provider=openai")
+    remaining = [f["provider"] for f in client.get("/api/chaos/status").json()["active_faults"]]
+    assert remaining == ["anthropic"]
+    client.post("/api/chaos/clear")
+
+
+def test_unknown_provider_is_404(client):
+    assert client.post("/api/chaos/inject", json={"provider": "nope", "fault_type": "error"}).status_code == 404
+    assert client.post("/api/health-probe?provider=nope").status_code == 404
+
+
+def test_all_engines_down_returns_503(client):
+    client.post("/api/chaos/inject", json={"provider": "all", "fault_type": "error"})
+    try:
+        res = client.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
+        assert res.status_code == 503
+    finally:
+        client.post("/api/chaos/clear")
+        client.post("/api/circuit-breaker/reset")
+
+
+def test_status_reports_storage_and_live_flags(client):
+    data = client.get("/api/providers/status").json()
+    assert data["redis_connected"] is True
+    assert data["circuit_breakers"]["openai"]["storage"] == "redis"
+    assert data["providers_live"]["mock"] is True
+
+
+def test_chaos_can_be_disabled(client, monkeypatch):
+    from gateway.config import settings
+    monkeypatch.setattr(settings, "enable_chaos", False)
+    res = client.post("/api/chaos/inject", json={"provider": "openai", "fault_type": "error"})
+    assert res.status_code == 403
+    assert client.get("/api/chaos/status").status_code == 200  # read-only status stays available

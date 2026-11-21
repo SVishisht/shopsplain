@@ -1,23 +1,46 @@
-import os
+import asyncio
 import json
-import time
 import logging
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List, Optional
+
 import litellm
+
+from gateway import rules_engine
 from gateway.config import settings
 
 logger = logging.getLogger("shopsplain.providers")
 
-# Configure LiteLLM
 litellm.drop_params = True
 litellm.telemetry = False
+
+LIVE_PROVIDERS = ("openai", "anthropic", "gemini", "groq")
+
+
+class ProviderNotConfigured(Exception):
+    """The provider has no API key and simulation is switched off."""
+
+    def __init__(self, provider: str):
+        self.provider = provider
+        super().__init__(f"Provider '{provider}' has no API key configured")
 
 
 class ProviderAdapter:
     """
-    Adapter interfacing with LiteLLM for multi-provider routing (OpenAI, Anthropic, Gemini, Groq),
-    with integrated Mock provider for offline testing, demos, and graceful degradation.
+    Calls LLM providers through LiteLLM.
+
+    The `mock` provider, and any provider without an API key while
+    SIMULATE_MISSING_PROVIDERS is on, are answered by the offline rules engine.
+    Those results carry `simulated: True` so nothing downstream mistakes them for a
+    live model.
     """
+
+    @classmethod
+    def is_live(cls, provider: str) -> bool:
+        return provider in LIVE_PROVIDERS and bool(settings.api_key_for(provider))
+
+    @classmethod
+    def is_available(cls, provider: str) -> bool:
+        return provider == "mock" or cls.is_live(provider) or settings.simulate_missing_providers
 
     @classmethod
     async def call_provider(
@@ -26,130 +49,74 @@ class ProviderAdapter:
         messages: List[Dict[str, str]],
         temperature: float = 0.2,
         max_tokens: int = 1500,
-        response_format: Optional[Dict[str, Any]] = None
+        response_format: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """
-        Executes an inference request against the designated provider using LiteLLM.
-        """
-        model_name = settings.provider_models.get(provider, "mock-shopping-assistant")
+        if provider == "mock":
+            return await cls._mock_inference(provider, messages, simulated=False)
+        if not cls.is_live(provider):
+            if settings.simulate_missing_providers:
+                return await cls._mock_inference(provider, messages, simulated=True)
+            raise ProviderNotConfigured(provider)
 
-        # If mock provider or no API key is configured for the provider, use the local mock generator
-        has_key = cls._has_api_key(provider)
-        if provider == "mock" or not has_key:
-            return await cls._mock_inference(provider, model_name, messages)
-
-        # Actual LiteLLM call
+        model_name = settings.provider_models[provider]
+        kwargs: Dict[str, Any] = {
+            "model": model_name,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "api_key": settings.api_key_for(provider),
+            "timeout": 30,
+        }
+        if response_format:
+            kwargs["response_format"] = response_format
         try:
-            kwargs: Dict[str, Any] = {
-                "model": model_name,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": max_tokens
-            }
-            if response_format:
-                kwargs["response_format"] = response_format
-
-            # Apply API keys if present in settings
-            if provider == "openai" and settings.openai_api_key:
-                kwargs["api_key"] = settings.openai_api_key
-            elif provider == "anthropic" and settings.anthropic_api_key:
-                kwargs["api_key"] = settings.anthropic_api_key
-            elif provider == "gemini" and settings.gemini_api_key:
-                kwargs["api_key"] = settings.gemini_api_key
-
             response = await litellm.acompletion(**kwargs)
-            content = response.choices[0].message.content
-            return {
-                "content": content,
-                "model": model_name,
-                "provider": provider,
-                "usage": dict(getattr(response, "usage", {}))
-            }
         except Exception as e:
-            logger.error(f"LiteLLM error on provider '{provider}': {e}")
-            raise e
+            logger.error("LiteLLM error on provider '%s': %s", provider, e)
+            raise
+        return {
+            "content": response.choices[0].message.content,
+            "model": model_name,
+            "provider": provider,
+            "simulated": False,
+            "usage": dict(getattr(response, "usage", {}) or {}),
+        }
 
     @classmethod
     async def health_probe(cls, provider: str) -> bool:
-        """
-        Executes a minimal lightweight probe to determine if provider is alive.
-        Used by the health-probe recovery mechanism when circuit is HALF_OPEN.
-        """
-        probe_messages = [{"role": "user", "content": "ping"}]
+        """Minimal request used to test a recovering provider."""
         try:
-            res = await cls.call_provider(provider, probe_messages, max_tokens=10)
-            return bool(res and "content" in res)
+            res = await cls.call_provider(provider, [{"role": "user", "content": "ping"}], max_tokens=5)
+            return bool(res and res.get("content"))
         except Exception as e:
-            logger.warning(f"Health probe check failed for '{provider}': {e}")
+            logger.warning("Health probe failed for '%s': %s", provider, e)
             return False
 
     @classmethod
-    def _has_api_key(cls, provider: str) -> bool:
-        if provider == "openai":
-            return bool(os.getenv("OPENAI_API_KEY") or settings.openai_api_key)
-        elif provider == "anthropic":
-            return bool(os.getenv("ANTHROPIC_API_KEY") or settings.anthropic_api_key)
-        elif provider == "gemini":
-            return bool(os.getenv("GEMINI_API_KEY") or settings.gemini_api_key)
-        elif provider == "groq":
-            return bool(os.getenv("GROQ_API_KEY"))
-        return False
-
-    @classmethod
-    async def _mock_inference(cls, provider: str, model_name: str, messages: List[Dict[str, str]]) -> Dict[str, Any]:
-        """
-        Fallback generator that builds a plausible shopping answer locally.
-        Simulates slight network transit (20ms).
-        """
-        import asyncio
+    async def _mock_inference(cls, provider: str, messages: List[Dict[str, str]],
+                              simulated: bool) -> Dict[str, Any]:
+        """Answer with the offline rules engine (≈20 ms, to look like a network hop)."""
         await asyncio.sleep(0.02)
+        model = settings.provider_models["mock"]
+        full_prompt = "\n".join(m.get("content", "") for m in messages)
+        user_turns = [m.get("content", "") for m in messages if m.get("role") == "user"]
+        last_user = user_turns[-1] if user_turns else ""
 
-        prompt_str = " ".join([m.get("content", "") for m in messages]).lower()
+        if last_user.strip().lower() == "ping":
+            content = "pong"
+        else:
+            product = rules_engine.extract_product(full_prompt)
+            wants_json = any(w in full_prompt.lower() for w in ("analyze", "analyse", "verdict"))
+            is_chat = any(m.get("role") == "assistant" for m in messages) or "shopping assistant" in full_prompt.lower()
+            if wants_json and not is_chat:
+                content = json.dumps(rules_engine.analyze(product or {"title": "This product"}))
+            else:
+                content = rules_engine.chat_reply(product, last_user)
 
-        # Check if this is a health probe ping
-        if prompt_str.strip() == "ping":
-            return {
-                "content": "pong",
-                "model": f"{model_name}-fallback",
-                "provider": provider,
-                "usage": {"total_tokens": 2}
-            }
-
-        # Check if chat or product analysis
-        if "analyze" in prompt_str or "product" in prompt_str or "verdict" in prompt_str:
-            mock_payload = {
-                "verdict": "Consider",
-                "score": 78,
-                "summary": "Solid build and strong feature set for the price category, though warranty support has mixed feedback.",
-                "pros": [
-                    "Excellent price-to-performance ratio compared to tier-1 competitors",
-                    "Durable physical build and premium materials mentioned by verified buyers",
-                    "Intuitive setup and straightforward day-to-day usability"
-                ],
-                "cons": [
-                    "Customer service response time can be slow for RMA requests",
-                    "Companion software/app occasionally requires manual reconnection"
-                ],
-                "deal_assessment": "Fair Price",
-                "fake_review_risk": "Low Risk",
-                "fake_review_rationale": "Review distribution matches natural organic purchasing curves without suspicious repetitive phrasing clusters or incentivized disclosure spikes.",
-                "price_analysis": "Priced within 6% of the 90-day historical average. No artificial price inflation detected prior to recent promotions.",
-                "better_alternatives": [
-                    "Anker PowerExpand Elite (if priority is maximum port bandwidth)",
-                    "Baseus 65W GaN Series (if portability and compact footprint matter most)"
-                ]
-            }
-            return {
-                "content": json.dumps(mock_payload),
-                "model": f"{model_name}-fallback",
-                "provider": provider,
-                "usage": {"total_tokens": 280}
-            }
-
-        # Default conversational chat mock
         return {
-            "content": f"Based on the product specifications and verified buyer sentiment, this product represents dependable value. Is there a specific dimension (such as long-term durability, compatibility, or return policies) you'd like me to dive deeper into? (Answered via {provider.upper()} engine)",
-            "model": f"{model_name}-fallback",
+            "content": content,
+            "model": model,
             "provider": provider,
-            "usage": {"total_tokens": 65}
+            "simulated": simulated,
+            "usage": {"total_tokens": 0},
         }

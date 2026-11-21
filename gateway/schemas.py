@@ -88,6 +88,7 @@ class ProductAnalysisResponse(BaseModel):
     failover_occurred: bool = False
     failover_history: List[str] = Field(default_factory=list)
     circuit_breaker_states: Dict[str, str] = Field(default_factory=dict)
+    simulated: bool = Field(False, description="True when the answer came from the offline rules engine, not a live LLM")
 
 
 class ChatMessage(BaseModel):
@@ -104,9 +105,11 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     reply: str
     provider_used: str
+    model_used: str = "unknown"
     latency_ms: float
     failover_occurred: bool = False
     failover_history: List[str] = Field(default_factory=list)
+    simulated: bool = Field(False, description="True when the answer came from the offline rules engine, not a live LLM")
 
 
 class ChaosFaultConfig(BaseModel):
@@ -125,14 +128,29 @@ class CircuitBreakerStatus(BaseModel):
     success_count: int
     threshold: int
     cooldown_seconds: float
+    success_threshold: int = 2
+    half_open_inflight: int = 0
+    half_open_max_calls: int = 1
     time_until_half_open: Optional[float] = None
     last_failure_time: Optional[float] = None
     last_state_change: Optional[float] = None
+    storage: str = "memory"
+
+
+class BreakerEvent(BaseModel):
+    id: str
+    provider: Optional[str] = None
+    from_state: Optional[str] = None
+    to_state: Optional[str] = None
+    reason: Optional[str] = None
+    ts: float
 
 
 class GatewayStatusResponse(BaseModel):
-    gateway_version: str = "1.0.0"
+    gateway_version: str = "1.1.0"
     circuit_breakers: Dict[str, CircuitBreakerStatus]
     active_routing_rules: Dict[str, List[str]]
     chaos_active: bool
     active_faults: List[ChaosFaultConfig]
+    providers_live: Dict[str, bool] = Field(default_factory=dict, description="Whether each provider has an API key (live) or is simulated")
+    redis_connected: bool = False
