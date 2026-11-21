@@ -27,7 +27,7 @@
     h2.sec small { font-family: var(--text); font-weight: 400; font-size: var(--t-sm); color: var(--fog); }
 
     /* ---------- engine panels ---------- */
-    .engines { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+    .engines { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
     .engine {
       background: var(--indigo-deep); border-radius: 18px; padding: 1.2rem 1.2rem 1rem;
       box-shadow: inset 0 0 0 1.5px var(--indigo-line), inset 0 4px 0 0 var(--state);
@@ -125,7 +125,6 @@
     footer { padding-block: 3rem; color: var(--fog); font-size: var(--t-sm); }
 
     @media (max-width: 1180px) {
-      .engines { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .lower { grid-template-columns: 1fr 1fr; }
       .lower .pane:last-child { grid-column: 1 / -1; }
     }

@@ -8,12 +8,12 @@
 (function () {
   "use strict";
 
-  const PROVIDERS = ["openai", "anthropic", "gemini", "mock"];
+  const PROVIDERS = ["openai", "anthropic", "gemini", "groq", "mock"];
   const CHAINS = {
-    product_analysis: ["openai", "anthropic", "gemini", "mock"],
-    sentiment_audit: ["anthropic", "openai", "gemini", "mock"],
-    price_check: ["gemini", "openai", "mock"],
-    chat: ["openai", "gemini", "anthropic", "mock"],
+    product_analysis: ["openai", "anthropic", "gemini", "groq", "mock"],
+    sentiment_audit: ["anthropic", "openai", "gemini", "groq", "mock"],
+    price_check: ["gemini", "groq", "openai", "mock"],
+    chat: ["openai", "gemini", "groq", "anthropic", "mock"],
   };
   const RULES = { failures: 3, cooldown: 5, successes: 2, canaries: 1 };
 
@@ -183,7 +183,7 @@
         return {
           gateway_version: "preview", circuit_breakers: cbs, active_routing_rules: CHAINS,
           chaos_active: Object.keys(faults).length > 0, active_faults: Object.values(faults),
-          providers_live: { openai: false, anthropic: false, gemini: false, mock: true }, redis_connected: false,
+          providers_live: { openai: false, anthropic: false, gemini: false, groq: false, mock: true }, redis_connected: false,
         };
       },
       async events(limit = 20) { PROVIDERS.forEach(refresh); return events.slice(0, limit); },

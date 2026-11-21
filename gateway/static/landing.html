@@ -107,7 +107,7 @@
 
     /* ---------- plugs ---------- */
     .plugs-help { color: var(--fog); font-size: var(--t-sm); margin: 1.75rem 0 0.75rem; }
-    .plugs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; }
+    .plugs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.5rem; }
     .plug {
       appearance: none; cursor: pointer; text-align: left; color: var(--ink);
       background: var(--indigo-deep);
@@ -124,7 +124,7 @@
     .plug-icon { width: 26px; height: 26px; transition: transform 380ms var(--ease-spring); }
     .plug[aria-pressed="true"] .plug-icon { transform: translate(3px, 2px) rotate(-18deg); opacity: 0.6; }
     .plug[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--red); }
-    .plug-name { font-family: var(--display); font-weight: 800; font-size: var(--t-lg); line-height: 1; }
+    .plug-name { font-family: var(--display); font-weight: 800; font-size: var(--t-lg); line-height: 1; overflow-wrap: anywhere; }
     .plug-state { font-size: var(--t-xs); color: var(--fog); display: flex; align-items: center; gap: 0.4rem; min-height: 1.3em; }
     .plug-state::before {
       content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--state, var(--glass)); flex: none;
@@ -230,6 +230,7 @@
       .headline { font-size: 18.5vw; }
       .top nav a:not(.keep) { display: none; }
       .plugs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .plug:last-child { grid-column: 1 / -1; }
       .feed { margin-inline: 8px; }
       .receipt { padding-inline: 1.1rem; }
       .under { grid-template-columns: 1fr; }
@@ -273,7 +274,7 @@
             <span class="headline-ghost amber" aria-hidden="true">Should you<br>buy it?</span>
           </h1>
           <p class="lede">ShopSplain reads the product page you're on (the price, the reviews, the small print) and tells you in one line whether to buy it, wait, or walk away.</p>
-          <p class="hook">It gets that answer from four AI engines, moving to the next one whenever one fails. Pull out a plug and see for yourself.</p>
+          <p class="hook">It asks a chain of AI engines, moving to the next one whenever one fails, with an offline rules engine as the last resort. Pull out a plug and see for yourself.</p>
 
           <fieldset class="picker">
             <legend>Try it on</legend>
@@ -293,7 +294,7 @@
               <div class="r-head"><span class="r-brand">ShopSplain</span><span class="r-meta">Warming up the printer…</span></div>
             </article>
           </div>
-          <p class="plugs-help" id="plugs-help">Pull a plug, then print again. Keys 1 to 4 work too.</p>
+          <p class="plugs-help" id="plugs-help">Pull a plug, then print again. Keys 1 to 5 work too.</p>
           <div class="plugs" id="plugs"></div>
           <p class="mode-note" id="mode-note"></p>
         </div>
@@ -484,7 +485,7 @@
       const answering = SS.PROVIDERS.length - down;
       islandRest = {
         title: answering === SS.PROVIDERS.length && !testing
-          ? "All 4 engines answering"
+          ? `All ${SS.PROVIDERS.length} engines answering`
           : `${answering} of ${SS.PROVIDERS.length} engines answering${testing ? `, ${testing} testing` : ""}`,
         state: down ? "OPEN" : testing ? "HALF_OPEN" : "CLOSED",
       };
