@@ -193,6 +193,7 @@ async def get_gateway_status():
         chaos_active=len(chaos_engine.get_active_faults()) > 0,
         active_faults=chaos_engine.get_active_faults(),
         providers_live={name: ProviderAdapter.is_live(name) or name == "mock" for name in router.circuit_breakers},
+        providers_available={name: ProviderAdapter.is_available(name) for name in router.circuit_breakers},
         redis_connected=_redis_alive()
     )
 

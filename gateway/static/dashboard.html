@@ -119,6 +119,9 @@
     .chain-steps { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
     .chain-steps .chip { font-size: var(--t-xs); font-weight: 600; padding: 0.2rem 0.6rem; border-radius: 999px; background: var(--state); color: var(--indigo-deep); }
     .chain-steps .chip.first { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .chain-steps .chip.skipped { background: transparent; color: var(--fog); box-shadow: inset 0 0 0 1.5px var(--indigo-line); text-decoration: line-through; }
+    .engine.is-skipped { opacity: 0.55; }
+    .engine.is-skipped .state-word { color: var(--fog); }
     .chain-steps .arrow { color: var(--fog); font-size: var(--t-xs); }
 
     .global { display: flex; gap: 0.5rem; flex-wrap: wrap; }
@@ -205,7 +208,7 @@
         </section>
       </div>
 
-      <h2 class="sec">Routing <small>Each task tries engines left to right; the outlined one answers next.</small></h2>
+      <h2 class="sec">Routing <small>Each task tries engines left to right; the outlined one answers next, crossed-out ones have no key.</small></h2>
       <div class="chains" id="chains"></div>
     </main>
 
@@ -251,8 +254,8 @@
         </div>
         <dl class="stats">
           <div><dt>Failures</dt><dd data-k="fail"></dd></div>
-          <div><dt>Test passes</dt><dd data-k="pass"></dd></div>
-          <div><dt>Test slots</dt><dd data-k="slot"></dd></div>
+          <div><dt>Passes</dt><dd data-k="pass"></dd></div>
+          <div><dt>Slots</dt><dd data-k="slot"></dd></div>
         </dl>
         <div class="fault"></div>
         <div class="actions">
@@ -292,18 +295,23 @@
     function renderEngines(status) {
       const faults = {};
       (status.active_faults || []).forEach((f) => (faults[f.provider || "all"] = f));
-      let down = 0, testing = 0;
+      let down = 0, testing = 0, skipped = 0;
       for (const [p, cb] of Object.entries(status.circuit_breakers)) {
         const panel = panels[p] || (panels[p] = buildPanel(p));
         panel.dataset.state = cb.state;
         if (cb.state === "OPEN") down++; if (cb.state === "HALF_OPEN") testing++;
         const tag = panel.querySelector(".tag");
         const live = status.providers_live && status.providers_live[p];
-        tag.textContent = p === "mock" ? "Rules engine" : live ? "Live key" : "Simulated";
+        const available = !status.providers_available || status.providers_available[p] !== false;
+        tag.textContent = p === "mock" ? "Rules engine" : live ? "Live key" : available ? "Simulated" : "No key, skipped";
         tag.classList.toggle("live", Boolean(live) && p !== "mock");
         tag.title = p === "mock" ? "The offline rules engine; always available"
-          : live ? "Calls the real provider" : "No API key: the rules engine answers in its place";
-        panel.querySelector(".state-word").textContent = STATE_WORD[cb.state];
+          : live ? "Calls the real provider"
+          : available ? "No API key: the rules engine answers in its place"
+          : "No API key, so requests skip this engine. Add a key to .env to use it.";
+        panel.classList.toggle("is-skipped", !available);
+        if (!available) skipped++;
+        panel.querySelector(".state-word").textContent = available ? STATE_WORD[cb.state] : "Skipped";
         panel.querySelector(".state-code").textContent = `${cb.state}, ${cb.storage}`;
         const fill = panel.querySelector(".fill"), txt = panel.querySelector(".ring text");
         let frac;
@@ -322,7 +330,7 @@
           : f.fault_type === "rate_limit" ? "Injected: rate limit (429)"
           : f.fault_type === "error" ? `Injected: error ${f.error_code}` : `Injected: ${f.fault_type}`;
       }
-      const n = Object.keys(status.circuit_breakers).length;
+      const n = Object.keys(status.circuit_breakers).length - skipped;
       restState = { title: down || testing ? `${n - down} of ${n} engines answering${testing ? `, ${testing} testing` : ""}` : `All ${n} engines answering`,
                     state: down ? "OPEN" : testing ? "HALF_OPEN" : "CLOSED" };
       if (!island.classList.contains("is-open")) rest();
@@ -338,8 +346,10 @@
         let marked = false;
         chain.forEach((p, i) => {
           const cb = status.circuit_breakers[p]; const st = cb ? cb.state : "CLOSED";
-          const chip = el("span", { class: "chip", "data-state": st, text: SS.ENGINE_NAMES[p] || p });
-          if (!marked && st !== "OPEN") { chip.classList.add("first"); marked = true; }
+          const usable = !status.providers_available || status.providers_available[p] !== false;
+          const chip = el("span", { class: `chip${usable ? "" : " skipped"}`, "data-state": st, text: SS.ENGINE_NAMES[p] || p });
+          if (!usable) chip.title = "No API key, skipped";
+          if (!marked && usable && st !== "OPEN") { chip.classList.add("first"); marked = true; }
           if (i) steps.append(el("span", { class: "arrow", "aria-hidden": "true", text: "then" }));
           steps.append(chip);
         });

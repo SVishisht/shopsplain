@@ -183,7 +183,8 @@
         return {
           gateway_version: "preview", circuit_breakers: cbs, active_routing_rules: CHAINS,
           chaos_active: Object.keys(faults).length > 0, active_faults: Object.values(faults),
-          providers_live: { openai: false, anthropic: false, gemini: false, groq: false, mock: true }, redis_connected: false,
+          providers_live: { openai: false, anthropic: false, gemini: false, groq: false, mock: true },
+          providers_available: { openai: true, anthropic: true, gemini: true, groq: true, mock: true }, redis_connected: false,
         };
       },
       async events(limit = 20) { PROVIDERS.forEach(refresh); return events.slice(0, limit); },

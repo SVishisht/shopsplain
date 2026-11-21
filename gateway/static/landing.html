@@ -120,11 +120,13 @@
       font: inherit;
     }
     .plug:hover { background: #17123a; }
+    .plug.is-skipped { opacity: 0.5; }
+    .plug.is-skipped .plug-state::before { background: var(--fog); }
     .plug-top { display: flex; justify-content: space-between; align-items: center; }
     .plug-icon { width: 26px; height: 26px; transition: transform 380ms var(--ease-spring); }
     .plug[aria-pressed="true"] .plug-icon { transform: translate(3px, 2px) rotate(-18deg); opacity: 0.6; }
     .plug[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--red); }
-    .plug-name { font-family: var(--display); font-weight: 800; font-size: var(--t-lg); line-height: 1; overflow-wrap: anywhere; }
+    .plug-name { font-family: var(--display); font-weight: 800; font-size: 1.2rem; line-height: 1; }
     .plug-state { font-size: var(--t-xs); color: var(--fog); display: flex; align-items: center; gap: 0.4rem; min-height: 1.3em; }
     .plug-state::before {
       content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--state, var(--glass)); flex: none;
@@ -464,10 +466,21 @@
       if (!status) return;
       const cbs = status.circuit_breakers;
       pulled = new Set((status.active_faults || []).filter((f) => f.fault_type !== "latency").map((f) => f.provider));
-      let down = 0, testing = 0;
+      let down = 0, testing = 0, skipped = 0;
       SS.PROVIDERS.forEach((p) => {
         const cb = cbs[p]; if (!cb) return;
         const ui = plugs[p];
+        const usable = !status.providers_available || status.providers_available[p] !== false;
+        ui.btn.classList.toggle("is-skipped", !usable);
+        if (!usable) {
+          skipped++;
+          ui.btn.dataset.state = "CLOSED";
+          ui.btn.setAttribute("aria-pressed", "false");
+          ui.state.textContent = "No key, skipped";
+          [...ui.pips.children].forEach((pip) => pip.classList.remove("on"));
+          ui.btn.setAttribute("aria-label", `${SS.ENGINE_NAMES[p]}: no API key, so it is skipped.`);
+          return;
+        }
         const isPulled = pulled.has(p) || pulled.has("all");
         ui.btn.setAttribute("aria-pressed", String(isPulled));
         ui.btn.dataset.state = cb.state;
@@ -482,11 +495,12 @@
           pip.classList.toggle("on", cb.state === "OPEN" || i < cb.failure_count));
         ui.btn.setAttribute("aria-label", `${SS.ENGINE_NAMES[p]}: ${text}. ${isPulled ? "Press to plug back in" : "Press to unplug"}.`);
       });
-      const answering = SS.PROVIDERS.length - down;
+      const total = SS.PROVIDERS.length - skipped;
+      const answering = total - down;
       islandRest = {
-        title: answering === SS.PROVIDERS.length && !testing
-          ? `All ${SS.PROVIDERS.length} engines answering`
-          : `${answering} of ${SS.PROVIDERS.length} engines answering${testing ? `, ${testing} testing` : ""}`,
+        title: answering === total && !testing
+          ? `All ${total} engines answering`
+          : `${answering} of ${total} engines answering${testing ? `, ${testing} testing` : ""}`,
         state: down ? "OPEN" : testing ? "HALF_OPEN" : "CLOSED",
       };
       if (!island.classList.contains("is-open")) rest();

@@ -206,6 +206,7 @@ def test_status_reports_storage_and_live_flags(client):
     assert data["redis_connected"] is True
     assert data["circuit_breakers"]["openai"]["storage"] == "redis"
     assert data["providers_live"]["mock"] is True
+    assert data["providers_available"]["mock"] is True
 
 
 def test_chaos_can_be_disabled(client, monkeypatch):
