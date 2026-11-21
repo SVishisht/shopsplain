@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ShopSplain: should you buy it?</title>
+  <meta name="description" content="ShopSplain reads the product page you're on and tells you in one line whether to buy it, wait, or walk away. It keeps answering even when the AI behind it fails.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M10 4h20v24H10L2 16z' fill='%23f6f5f0'/%3E%3Ccircle cx='11' cy='16' r='2.6' fill='%231b1640'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/shopsplain.css">
+  <style>
+    /* ---------- page frame ---------- */
+    .frame { width: min(1180px, 100% - 2.5rem); margin-inline: auto; }
+
+    .top {
+      display: flex; align-items: center; justify-content: space-between;
+      padding-block: 4.5rem 0.5rem; gap: 1rem;
+    }
+    .top nav { display: flex; gap: 1.4rem; flex-wrap: wrap; font-size: var(--t-sm); }
+    .top nav a { text-decoration: none; color: var(--fog); }
+    .top nav a:hover { color: var(--ink); }
+
+    /* ---------- hero ---------- */
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+      gap: clamp(2rem, 5vw, 5rem);
+      align-items: start;
+      padding-block: 2rem 6rem;
+    }
+    .hero-copy { padding-top: 1rem; }
+
+    .headline {
+      position: relative;
+      margin: 0 0 1.75rem;
+      font-family: var(--display);
+      font-weight: 900;
+      font-size: clamp(3.6rem, 9.4vw, 8.6rem);
+      line-height: 0.88;
+      white-space: nowrap;
+      letter-spacing: -0.005em;
+      text-wrap: balance;
+    }
+    .headline-base { display: block; }
+    .headline-bands { position: absolute; inset: 0; visibility: hidden; }
+    .headline-bands > span {
+      display: block; position: absolute; inset: 0;
+      transition: transform 700ms var(--ease-spring);
+    }
+    /* The headline is cut into horizontal bands. Aligned, it reads as one piece of
+       type. When an engine trips, the bands slide apart and then knit back. */
+    .headline-bands > span:nth-child(1) { clip-path: inset(0 0 83% 0); }
+    .headline-bands > span:nth-child(2) { clip-path: inset(17% 0 66% 0); }
+    .headline-bands > span:nth-child(3) { clip-path: inset(34% 0 49% 0); }
+    .headline-bands > span:nth-child(4) { clip-path: inset(51% 0 32% 0); }
+    .headline-bands > span:nth-child(5) { clip-path: inset(68% 0 15% 0); }
+    .headline-bands > span:nth-child(6) { clip-path: inset(85% 0 0 0); }
+    .headline-ghost {
+      position: absolute; inset: 0; pointer-events: none;
+      opacity: 0; mix-blend-mode: screen;
+      transition: opacity 500ms, transform 700ms var(--ease-spring);
+    }
+    .headline-ghost.red { color: var(--red); }
+    .headline-ghost.amber { color: var(--amber); }
+    /* At rest a single unsliced copy shows, so band seams never draw. */
+    .headline.is-healing .headline-base { visibility: hidden; }
+    .headline.is-healing .headline-bands,
+    .headline.is-healing .headline-ghost { visibility: visible; }
+    .headline.is-broken .headline-bands > span { transition: transform 90ms steps(2); }
+    .headline.is-broken .headline-bands > span:nth-child(1) { transform: translateX(-0.05em); }
+    .headline.is-broken .headline-bands > span:nth-child(2) { transform: translateX(0.09em); }
+    .headline.is-broken .headline-bands > span:nth-child(3) { transform: translateX(-0.13em); }
+    .headline.is-broken .headline-bands > span:nth-child(4) { transform: translateX(0.04em); }
+    .headline.is-broken .headline-bands > span:nth-child(5) { transform: translateX(0.12em); }
+    .headline.is-broken .headline-bands > span:nth-child(6) { transform: translateX(-0.07em); }
+    .headline.is-broken .headline-ghost { opacity: 0.85; transition: opacity 90ms, transform 90ms; }
+    .headline.is-broken .headline-ghost.red { transform: translate(-0.06em, 0.02em); }
+    .headline.is-broken .headline-ghost.amber { transform: translate(0.07em, -0.02em); }
+
+    .lede { font-size: var(--t-lg); line-height: 1.5; max-width: 34ch; margin: 0 0 1rem; }
+    .hook { color: var(--fog); max-width: 40ch; margin: 0 0 2.25rem; }
+
+    .picker { border: 0; padding: 0; margin: 0 0 1.5rem; }
+    .picker legend { font-size: var(--t-sm); color: var(--fog); margin-bottom: 0.6rem; padding: 0; }
+    .picker-options { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .picker input { position: absolute; opacity: 0; pointer-events: none; }
+    .picker label {
+      cursor: pointer; font-size: var(--t-sm); font-weight: 600;
+      padding: 0.45rem 0.9rem 0.5rem; border-radius: var(--radius-tag);
+      box-shadow: inset 0 0 0 1.5px var(--indigo-line);
+      transition: background 150ms, color 150ms;
+    }
+    .picker label:hover { background: var(--indigo-raise); }
+    .picker input:checked + label { background: var(--ink); color: var(--indigo); box-shadow: none; }
+    .picker input:focus-visible + label { outline: 2px solid var(--amber); outline-offset: 3px; }
+
+    .hero-actions { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; }
+
+    /* ---------- the register ---------- */
+    .register { position: relative; }
+    .slot {
+      height: 22px; border-radius: 11px;
+      background: var(--indigo-deep);
+      box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.06);
+      position: relative; z-index: 2;
+    }
+    .feed { margin: -11px 18px 0; overflow: hidden; position: relative; z-index: 1; min-height: 460px; }
+
+    /* ---------- plugs ---------- */
+    .plugs-help { color: var(--fog); font-size: var(--t-sm); margin: 1.75rem 0 0.75rem; }
+    .plugs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; }
+    .plug {
+      appearance: none; cursor: pointer; text-align: left; color: var(--ink);
+      background: var(--indigo-deep);
+      border: 0; border-radius: 14px;
+      padding: 0.8rem 0.75rem 0.75rem;
+      box-shadow: inset 0 0 0 1.5px var(--indigo-line);
+      display: grid; gap: 0.35rem;
+      position: relative;
+      transition: background 150ms, box-shadow 150ms;
+      font: inherit;
+    }
+    .plug:hover { background: #17123a; }
+    .plug-top { display: flex; justify-content: space-between; align-items: center; }
+    .plug-icon { width: 26px; height: 26px; transition: transform 380ms var(--ease-spring); }
+    .plug[aria-pressed="true"] .plug-icon { transform: translate(3px, 2px) rotate(-18deg); opacity: 0.6; }
+    .plug[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--red); }
+    .plug-name { font-family: var(--display); font-weight: 800; font-size: var(--t-lg); line-height: 1; }
+    .plug-state { font-size: var(--t-xs); color: var(--fog); display: flex; align-items: center; gap: 0.4rem; min-height: 1.3em; }
+    .plug-state::before {
+      content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--state, var(--glass)); flex: none;
+    }
+    .pips { display: flex; gap: 3px; }
+    .pips i { width: 100%; height: 3px; border-radius: 2px; background: var(--indigo-line); }
+    .pips i.on { background: var(--red); }
+    .mode-note { font-size: var(--t-xs); color: var(--fog); margin-top: 1rem; }
+    .mode-note b { color: var(--ink); font-weight: 600; }
+
+    /* ---------- sections ---------- */
+    section.band { padding-block: 6rem; border-top: 1px solid var(--indigo-line); }
+    .band h2 {
+      font-family: var(--display); font-weight: 900; font-size: clamp(2.6rem, 6vw, var(--t-4xl));
+      line-height: 0.92; margin: 0 0 1.25rem; max-width: 14ch;
+    }
+    .band .intro { max-width: 52ch; color: var(--fog); margin: 0 0 3rem; }
+
+    /* shift cards: the front plate slides up to show a real finding underneath */
+    .checks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
+    .shift {
+      position: relative; border-radius: 18px; overflow: hidden; min-height: 300px;
+      background: var(--paper); color: var(--paper-ink);
+      outline-offset: 4px;
+    }
+    .shift-under { position: absolute; inset: auto 0 0 0; padding: 1.4rem 1.5rem; font-size: var(--t-sm); }
+    .shift-under small { display: block; color: #5f5a86; margin-bottom: 0.4rem; }
+    .shift-front {
+      position: absolute; inset: 0; padding: 1.5rem;
+      background: var(--indigo-raise); color: var(--ink);
+      border-radius: 18px;
+      display: flex; flex-direction: column; justify-content: space-between;
+      transition: transform 520ms var(--ease-spring);
+      box-shadow: inset 0 0 0 1.5px var(--indigo-line);
+    }
+    .shift-front h3 { font-family: var(--display); font-weight: 900; font-size: var(--t-2xl); line-height: 0.95; margin: 0; }
+    .shift-front p { margin: 0; color: var(--fog); }
+    .shift-hint { font-size: var(--t-xs); color: var(--fog); }
+    .shift:hover .shift-front, .shift:focus-within .shift-front, .shift.is-shifted .shift-front {
+      transform: translateY(calc(-100% + 9.5rem));
+    }
+    .shift:hover .shift-front p, .shift:focus-within .shift-front p, .shift.is-shifted .shift-front p { opacity: 0; }
+    .shift-front p { transition: opacity 200ms; }
+
+    /* fuse map */
+    .fuse { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(2rem, 6vw, 6rem); align-items: start; }
+    .fuse-text p { max-width: 46ch; }
+    .fuse-text .tech { color: var(--fog); font-size: var(--t-sm); }
+    .fuse-map { display: grid; gap: 0; }
+    .stop {
+      border-radius: 16px; padding: 1.1rem 1.25rem; background: var(--indigo-deep);
+      box-shadow: inset 0 0 0 1.5px var(--indigo-line);
+      display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 1rem; align-items: center;
+    }
+    .stop h3 { margin: 0; font-family: var(--display); font-weight: 900; font-size: var(--t-xl); line-height: 1; color: var(--state); }
+    .stop code { font-size: var(--t-xs); color: var(--fog); }
+    .stop p { grid-column: 1 / -1; margin: 0; color: var(--fog); font-size: var(--t-sm); }
+    .stop-engines { display: flex; gap: 0.35rem; flex-wrap: wrap; justify-content: flex-end; grid-row: span 2; }
+    .chip {
+      font-size: var(--t-xs); font-weight: 600; padding: 0.2rem 0.55rem; border-radius: 999px;
+      background: var(--state); color: var(--indigo-deep);
+      animation: chip-in 380ms var(--ease-spring);
+    }
+    @keyframes chip-in { from { transform: scale(0.6); opacity: 0; } }
+    .edge { font-size: var(--t-xs); color: var(--fog); padding: 0.55rem 0 0.55rem 1.4rem; position: relative; }
+    .edge::before { content: ""; position: absolute; left: 0.6rem; top: 0; bottom: 0; border-left: 1.5px dashed var(--indigo-line); }
+    .edge.back { padding-left: 1.4rem; }
+
+    /* steps */
+    .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2.25rem; counter-reset: step; max-width: 760px; }
+    .steps li { display: grid; grid-template-columns: 3.5rem 1fr; gap: 0 1rem; counter-increment: step; }
+    .steps li::before {
+      content: counter(step); font-family: var(--display); font-weight: 900; font-size: var(--t-3xl);
+      line-height: 0.8; color: var(--fog); grid-row: span 3;
+    }
+    .steps h3 { margin: 0 0 0.4rem; font-size: var(--t-lg); }
+    .steps p { margin: 0; color: var(--fog); }
+    .cmd {
+      display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+      margin-top: 0.75rem; background: var(--indigo-deep); border-radius: 12px; padding: 0.7rem 0.7rem 0.7rem 1rem;
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: var(--t-sm);
+      box-shadow: inset 0 0 0 1.5px var(--indigo-line); overflow-x: auto;
+    }
+
+    .under { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border-top: 1.5px solid var(--indigo-line); }
+    .under a { text-decoration: none; padding: 1.4rem 1.25rem 1.6rem 0; border-bottom: 1.5px solid var(--indigo-line); }
+    .under a:hover h3 { text-decoration: underline; text-decoration-thickness: 2px; }
+    .under h3 { margin: 0 0 0.35rem; font-family: var(--display); font-weight: 800; font-size: var(--t-xl); }
+    .under p { margin: 0; color: var(--fog); font-size: var(--t-sm); max-width: 26ch; }
+
+    footer { padding-block: 3rem 4rem; color: var(--fog); font-size: var(--t-sm); display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+
+    /* ---------- responsive ---------- */
+    @media (max-width: 960px) {
+      .hero { grid-template-columns: 1fr; padding-bottom: 4rem; }
+      .hero-copy { padding-top: 0.5rem; }
+      .checks { grid-template-columns: 1fr; }
+      .shift { min-height: 280px; }
+      .fuse { grid-template-columns: 1fr; }
+      .under { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 560px) {
+      .headline { font-size: 18.5vw; }
+      .top nav a:not(.keep) { display: none; }
+      .plugs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .feed { margin-inline: 8px; }
+      .receipt { padding-inline: 1.1rem; }
+      .under { grid-template-columns: 1fr; }
+      section.band { padding-block: 4.5rem; }
+      .steps li { grid-template-columns: 2.5rem 1fr; }
+    }
+    @media (hover: none) {
+      .shift-hint::after { content: " Tap to see."; }
+    }
+  </style>
+</head>
+<body>
+  <div class="island" id="island" role="status" aria-live="polite" data-state="CLOSED">
+    <span class="island-dot" aria-hidden="true"></span>
+    <span class="island-title" id="island-title">Connecting…</span>
+    <span class="island-detail" id="island-detail"></span>
+  </div>
+
+  <div class="frame">
+    <header class="top">
+      <a class="wordmark" href="/" aria-label="ShopSplain home"><span class="wordmark-tag" aria-hidden="true"></span>ShopSplain</a>
+      <nav aria-label="Main">
+        <a href="#checks">What it checks</a>
+        <a href="#fuse">Why it stays up</a>
+        <a href="#start" class="keep">Get started</a>
+        <a href="/dashboard">Dashboard</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="headline">
+        <div class="hero-copy">
+          <h1 class="headline" id="headline">
+            <span class="sr-only">Should you buy it?</span>
+            <span class="headline-base" aria-hidden="true">Should you<br>buy it?</span>
+            <span class="headline-bands" aria-hidden="true">
+              <span>Should you<br>buy it?</span><span>Should you<br>buy it?</span><span>Should you<br>buy it?</span>
+              <span>Should you<br>buy it?</span><span>Should you<br>buy it?</span><span>Should you<br>buy it?</span>
+            </span>
+            <span class="headline-ghost red" aria-hidden="true">Should you<br>buy it?</span>
+            <span class="headline-ghost amber" aria-hidden="true">Should you<br>buy it?</span>
+          </h1>
+          <p class="lede">ShopSplain reads the product page you're on (the price, the reviews, the small print) and tells you in one line whether to buy it, wait, or walk away.</p>
+          <p class="hook">It gets that answer from four AI engines, moving to the next one whenever one fails. Pull out a plug and see for yourself.</p>
+
+          <fieldset class="picker">
+            <legend>Try it on</legend>
+            <div class="picker-options" id="picker"></div>
+          </fieldset>
+
+          <div class="hero-actions">
+            <button class="btn" id="print" type="button">Print verdict <span class="keycap" aria-hidden="true">P</span></button>
+            <button class="btn btn-quiet btn-small" id="reset" type="button">Plug everything back in <span class="keycap" aria-hidden="true">R</span></button>
+          </div>
+        </div>
+
+        <div class="register" aria-label="Verdict printer">
+          <div class="slot" aria-hidden="true"></div>
+          <div class="feed">
+            <article class="receipt" id="receipt" aria-live="polite" aria-busy="true">
+              <div class="r-head"><span class="r-brand">ShopSplain</span><span class="r-meta">Warming up the printer…</span></div>
+            </article>
+          </div>
+          <p class="plugs-help" id="plugs-help">Pull a plug, then print again. Keys 1 to 4 work too.</p>
+          <div class="plugs" id="plugs"></div>
+          <p class="mode-note" id="mode-note"></p>
+        </div>
+      </section>
+
+      <section class="band" id="checks" aria-labelledby="checks-title">
+        <h2 id="checks-title">Three questions before you pay</h2>
+        <p class="intro">Every verdict comes from the same three checks. Hover or tab onto a card to see what ShopSplain found on a real-looking listing.</p>
+        <div class="checks" id="checks-grid"></div>
+      </section>
+
+      <section class="band" id="fuse" aria-labelledby="fuse-title">
+        <div class="fuse">
+          <div class="fuse-text">
+            <h2 id="fuse-title">Every engine has a fuse</h2>
+            <p>When an AI engine fails three times in a row, ShopSplain stops asking it and sends your question to the next one. After five seconds it lets one test question through. Two good answers and the engine is back.</p>
+            <p>You never see an error, just an answer, with a note on the receipt about which engines it had to skip.</p>
+            <p class="tech">For engineers: the fuse is a circuit breaker stored in Redis. Every change runs as one atomic Lua script on Redis's own clock, so any number of gateway servers agree on which engines are resting. If Redis goes away, each server keeps a local fuse until it's back. The chips on the right are live.</p>
+          </div>
+          <div class="fuse-map" aria-label="Live state of each engine's fuse">
+            <div class="stop" data-state="CLOSED">
+              <h3>Working</h3>
+              <div class="stop-engines" data-stop="CLOSED"></div>
+              <code>CLOSED</code>
+              <p>Questions go to this engine.</p>
+            </div>
+            <div class="edge">After 3 failures in a row</div>
+            <div class="stop" data-state="OPEN">
+              <h3>Resting</h3>
+              <div class="stop-engines" data-stop="OPEN"></div>
+              <code>OPEN</code>
+              <p>Skipped. The next engine in line answers instead.</p>
+            </div>
+            <div class="edge">After 5 seconds</div>
+            <div class="stop" data-state="HALF_OPEN">
+              <h3>Testing</h3>
+              <div class="stop-engines" data-stop="HALF_OPEN"></div>
+              <code>HALF_OPEN</code>
+              <p>One question at a time. Two good answers send it back to working; one bad answer sends it back to resting.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="band" id="start" aria-labelledby="start-title">
+        <h2 id="start-title">Use it while you shop</h2>
+        <p class="intro">ShopSplain runs on your machine and lives in Chrome as an extension.</p>
+        <ol class="steps">
+          <li>
+            <h3>Start the gateway</h3>
+            <p>Needs Docker. Put API keys in a <code>.env</code> file for live AI answers. Without keys, the offline rules engine answers and every receipt says so.</p>
+            <div class="cmd"><span id="cmd-text">docker compose up -d --build</span><button class="btn btn-quiet btn-small" type="button" id="copy">Copy</button></div>
+          </li>
+          <li>
+            <h3>Load the extension</h3>
+            <p>Open <code>chrome://extensions</code>, switch on Developer mode, choose Load unpacked and pick the <code>extension</code> folder.</p>
+          </li>
+          <li>
+            <h3>Open a product page</h3>
+            <p>A ShopSplain tag appears in the corner of product pages on Amazon, Walmart, eBay, Best Buy and any shop that publishes product data. Click it for the verdict, or try the <a href="/demo-store">demo store</a> first.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="band" aria-labelledby="under-title">
+        <h2 id="under-title">Under the hood</h2>
+        <div class="under">
+          <a href="/dashboard"><h3>Dashboard</h3><p>Watch every fuse, inject failures, run health probes.</p></a>
+          <a href="/docs"><h3>API reference</h3><p>Every endpoint, with a form to try each one.</p></a>
+          <a href="/metrics"><h3>Metrics</h3><p>Prometheus counters for requests, latency, trips and failovers.</p></a>
+          <a href="https://github.com/SVishisht/shopsplain"><h3>Source</h3><p>FastAPI, Redis, LiteLLM and a Chrome extension. Tests included.</p></a>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span class="wordmark"><span class="wordmark-tag" aria-hidden="true"></span>ShopSplain</span>
+      <span>Advice, not a guarantee. Check the seller before you pay.</span>
+    </footer>
+  </div>
+
+  <script src="/static/demo-data.js"></script>
+  <script src="/static/gateway-client.js"></script>
+  <script src="/static/receipt.js"></script>
+  <script>
+  (async function () {
+    "use strict";
+    const SS = window.ShopSplain;
+    const DEMO = window.SHOPSPLAIN_DEMO;
+    const $ = (s) => document.querySelector(s);
+    const el = (tag, attrs = {}, ...kids) => {
+      const n = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === "class") n.className = v; else if (k === "text") n.textContent = v; else n.setAttribute(k, v);
+      }
+      kids.flat().forEach((k) => k != null && n.append(k));
+      return n;
+    };
+    const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    /* ---------------- island ---------------- */
+    const island = $("#island");
+    let islandTimer = null;
+    let islandRest = { title: "Connecting…", state: "CLOSED" };
+    function narrate(title, detail, state = "CLOSED", hold = 4200) {
+      island.dataset.state = state;
+      $("#island-title").textContent = title;
+      $("#island-detail").textContent = detail || "";
+      island.classList.toggle("is-open", Boolean(detail));
+      clearTimeout(islandTimer);
+      islandTimer = setTimeout(rest, hold);
+    }
+    function rest() {
+      island.classList.remove("is-open");
+      island.dataset.state = islandRest.state;
+      $("#island-title").textContent = islandRest.title;
+      $("#island-detail").textContent = "";
+    }
+
+    function breakHeadline() {
+      if (reduceMotion) return;
+      const h = $("#headline");
+      clearTimeout(h._t1); clearTimeout(h._t2);
+      h.classList.add("is-healing", "is-broken");
+      // Slide apart, hold, then spring back together while still sliced.
+      h._t1 = setTimeout(() => h.classList.remove("is-broken"), 650);
+      h._t2 = setTimeout(() => h.classList.remove("is-healing"), 1500);
+    }
+
+    /* ---------------- product picker ---------------- */
+    let current = DEMO[0];
+    DEMO.forEach((d, i) => {
+      const id = `p-${d.key}`;
+      const input = el("input", { type: "radio", name: "product", id, value: d.key });
+      if (i === 0) input.checked = true;
+      input.addEventListener("change", () => { current = d; printVerdict(); });
+      $("#picker").append(input, el("label", { for: id, text: d.label }));
+    });
+
+    /* ---------------- plugs ---------------- */
+    const PLUG_SVG = '<svg class="plug-icon" viewBox="0 0 26 26" fill="none" aria-hidden="true"><path d="M8 2v6M18 2v6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M5 8h16v5a8 8 0 0 1-16 0V8Z" fill="currentColor"/><path d="M13 21v4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+    const plugs = {};
+    SS.PROVIDERS.forEach((p, i) => {
+      const btn = el("button", { class: "plug", type: "button", "aria-pressed": "false", "data-state": "CLOSED" });
+      btn.innerHTML = `<span class="plug-top">${PLUG_SVG}<span class="keycap" aria-hidden="true">${i + 1}</span></span>`;
+      const name = el("span", { class: "plug-name", text: SS.ENGINE_NAMES[p] });
+      const state = el("span", { class: "plug-state", text: "Answering" });
+      const pips = el("span", { class: "pips", "aria-hidden": "true" }, el("i"), el("i"), el("i"));
+      btn.append(name, state, pips);
+      btn.addEventListener("click", () => togglePlug(p));
+      plugs[p] = { btn, state, pips };
+      $("#plugs").append(btn);
+    });
+
+    /* ---------------- connect ---------------- */
+    const client = await SS.connect();
+    $("#mode-note").innerHTML = client.mode === "live"
+      ? "<b>Live.</b> These plugs control the real gateway serving this page, so anyone else here sees them too."
+      : "<b>Preview.</b> No gateway is running at this address, so your browser is simulating one with the same rules.";
+
+    let status = null;
+    let pulled = new Set();
+    const seenEvents = new Set();
+    let firstEvents = true;
+
+    function renderPlugs() {
+      if (!status) return;
+      const cbs = status.circuit_breakers;
+      pulled = new Set((status.active_faults || []).filter((f) => f.fault_type !== "latency").map((f) => f.provider));
+      let down = 0, testing = 0;
+      SS.PROVIDERS.forEach((p) => {
+        const cb = cbs[p]; if (!cb) return;
+        const ui = plugs[p];
+        const isPulled = pulled.has(p) || pulled.has("all");
+        ui.btn.setAttribute("aria-pressed", String(isPulled));
+        ui.btn.dataset.state = cb.state;
+        let text;
+        if (cb.state === "OPEN") { text = `Resting for ${Math.ceil(cb.time_until_half_open || 0)}s`; down++; }
+        else if (cb.state === "HALF_OPEN") { text = "Testing"; testing++; }
+        else if (cb.failure_count > 0) text = `Failed ${cb.failure_count} of ${cb.threshold}`;
+        else text = isPulled ? "Unplugged" : "Answering";
+        if (isPulled && cb.state !== "CLOSED") text = `Unplugged, ${text.toLowerCase()}`;
+        ui.state.textContent = text;
+        [...ui.pips.children].forEach((pip, i) =>
+          pip.classList.toggle("on", cb.state === "OPEN" || i < cb.failure_count));
+        ui.btn.setAttribute("aria-label", `${SS.ENGINE_NAMES[p]}: ${text}. ${isPulled ? "Press to plug back in" : "Press to unplug"}.`);
+      });
+      const answering = SS.PROVIDERS.length - down;
+      islandRest = {
+        title: answering === SS.PROVIDERS.length && !testing
+          ? "All 4 engines answering"
+          : `${answering} of ${SS.PROVIDERS.length} engines answering${testing ? `, ${testing} testing` : ""}`,
+        state: down ? "OPEN" : testing ? "HALF_OPEN" : "CLOSED",
+      };
+      if (!island.classList.contains("is-open")) rest();
+
+      document.querySelectorAll("[data-stop]").forEach((box) => {
+        const want = SS.PROVIDERS.filter((p) => cbs[p] && cbs[p].state === box.dataset.stop);
+        const have = [...box.children].map((c) => c.dataset.p);
+        if (want.join() === have.join()) return;
+        box.replaceChildren(...want.map((p) =>
+          el("span", { class: "chip", "data-p": p, "data-state": box.dataset.stop, text: SS.ENGINE_NAMES[p] })));
+      });
+    }
+
+    async function refresh() {
+      try {
+        status = await client.status();
+        renderPlugs();
+        const events = await client.events(15);
+        events.slice().reverse().forEach((e) => {
+          if (seenEvents.has(e.id)) return;
+          seenEvents.add(e.id);
+          if (firstEvents) return;
+          const d = SS.describeEvent(e);
+          narrate(d.title, d.detail, e.to_state);
+          if (e.to_state === "OPEN") breakHeadline();
+        });
+        firstEvents = false;
+      } catch (err) {
+        islandRest = { title: "Gateway not responding", state: "OPEN" };
+        rest();
+      }
+    }
+
+    async function togglePlug(p) {
+      const name = SS.ENGINE_NAMES[p];
+      try {
+        if (pulled.has(p)) {
+          await client.clearFault(p);
+          narrate(`${name} plugged back in`, "It will rejoin after its fuse cools down and it passes two test questions.", "HALF_OPEN");
+        } else {
+          await client.inject(p, "error", { error_code: 500 });
+          narrate(`${name} unplugged`, "Every question to it now fails. Print a few times and watch what happens.", "OPEN");
+        }
+      } catch (err) {
+        narrate("That didn't work", err.message, "OPEN");
+      }
+      await refresh();
+    }
+
+    async function resetAll() {
+      await client.clearFault();
+      await client.reset();
+      narrate("Everything plugged back in", "All fuses reset. Every engine is answering.", "CLOSED");
+      await refresh();
+    }
+
+    /* ---------------- receipt ---------------- */
+    const R = window.ShopSplainReceipt;
+    let slipNo = 41;
+    let printing = false;
+    async function printVerdict() {
+      if (printing) return;
+      printing = true;
+      $("#print").disabled = true;
+      const p = current.product;
+      try {
+        const res = await client.analyze(p);
+        R.print($("#receipt"), R.verdict(res, p, ++slipNo));
+      } catch (err) {
+        breakHeadline();
+        R.print($("#receipt"), R.noSale(err, ++slipNo));
+      } finally {
+        printing = false;
+        $("#print").disabled = false;
+        refresh();
+      }
+    }
+
+    /* ---------------- shift cards ---------------- */
+    const shady = DEMO.find((d) => d.key === "earbuds");
+    const kindle = DEMO.find((d) => d.key === "kindle");
+    [
+      { q: "Is the price honest?", a: "It compares the price with the listed price and flags discounts too deep to trust.",
+        from: shady.label, finding: shady.offline.price_analysis },
+      { q: "Are the reviews real?", a: "It looks for unverified buyers, copy-pasted praise and reviews paid for with free products.",
+        from: shady.label, finding: shady.offline.fake_review_rationale.replace(/; /g, ". ").replace("Signals found: ", "") },
+      { q: "Is it worth it?", a: "It weighs the rating against how many people left one, and what the unhappy buyers said.",
+        from: kindle.label, finding: `${kindle.offline.summary} ${kindle.offline.cons[0]}.` },
+    ].forEach((c) => {
+      const card = el("div", { class: "shift", tabindex: "0", role: "group", "aria-label": c.q },
+        el("div", { class: "shift-under" }, el("small", { text: `Found on the ${c.from.toLowerCase()} listing` }), c.finding),
+        el("div", { class: "shift-front" },
+          el("h3", { text: c.q }),
+          el("div", {}, el("p", { text: c.a }), el("span", { class: "shift-hint", text: "There's an example underneath." }))));
+      card.addEventListener("click", () => card.classList.toggle("is-shifted"));
+      $("#checks-grid").append(card);
+    });
+
+    /* ---------------- wiring ---------------- */
+    $("#print").addEventListener("click", printVerdict);
+    $("#reset").addEventListener("click", resetAll);
+    $("#copy").addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText($("#cmd-text").textContent); $("#copy").textContent = "Copied"; }
+      catch (_) { $("#copy").textContent = "Select and copy"; }
+      setTimeout(() => ($("#copy").textContent = "Copy"), 1800);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || /input|textarea|select/i.test(e.target.tagName)) return;
+      const n = Number(e.key);
+      if (n >= 1 && n <= SS.PROVIDERS.length) { togglePlug(SS.PROVIDERS[n - 1]); }
+      else if (e.key === "p" || e.key === "P") printVerdict();
+      else if (e.key === "r" || e.key === "R") resetAll();
+    });
+
+    await refresh();
+    printVerdict();
+    let timer = setInterval(refresh, 1000);
+    document.addEventListener("visibilitychange", () => {
+      clearInterval(timer);
+      if (document.visibilityState === "visible") { refresh(); timer = setInterval(refresh, 1000); }
+    });
+  })();
+  </script>
+</body>
+</html>

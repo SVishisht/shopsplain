@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ShopSplain AI Gateway: operator console</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M10 4h20v24H10L2 16z' fill='%23f6f5f0'/%3E%3Ccircle cx='11' cy='16' r='2.6' fill='%231b1640'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/shopsplain.css">
+  <style>
+    .frame { width: min(1360px, 100% - 2rem); margin-inline: auto; }
+    .top {
+      display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+      padding-block: 4.5rem 1.5rem; border-bottom: 1px solid var(--indigo-line);
+    }
+    .top-left { display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+    .top-left h1 { margin: 0; font-size: var(--t-md); font-weight: 600; color: var(--fog); }
+    .top nav { display: flex; gap: 1.2rem; font-size: var(--t-sm); flex-wrap: wrap; }
+    .top nav a { color: var(--fog); text-decoration: none; }
+    .top nav a:hover { color: var(--ink); }
+    .conn { font-size: var(--t-sm); display: inline-flex; align-items: center; gap: 0.45rem; }
+    .conn::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--state, var(--glass)); }
+
+    h2.sec {
+      font-family: var(--display); font-weight: 900; font-size: var(--t-2xl); line-height: 1;
+      margin: 2.5rem 0 1rem; display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+    }
+    h2.sec small { font-family: var(--text); font-weight: 400; font-size: var(--t-sm); color: var(--fog); }
+
+    /* ---------- engine panels ---------- */
+    .engines { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+    .engine {
+      background: var(--indigo-deep); border-radius: 18px; padding: 1.2rem 1.2rem 1rem;
+      box-shadow: inset 0 0 0 1.5px var(--indigo-line), inset 0 4px 0 0 var(--state);
+      display: grid; gap: 0.9rem; align-content: start;
+      transition: box-shadow 300ms;
+    }
+    .engine-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+    .engine-name { font-family: var(--display); font-weight: 800; font-size: var(--t-xl); line-height: 1; }
+    .tag {
+      font-size: var(--t-xs); font-weight: 600; padding: 0.15rem 0.55rem; border-radius: 999px;
+      box-shadow: inset 0 0 0 1.5px var(--indigo-line); color: var(--fog); white-space: nowrap;
+    }
+    .tag.live { box-shadow: none; background: var(--glass); color: var(--indigo-deep); }
+    .engine-state { display: flex; align-items: center; gap: 1rem; }
+    .ring { width: 64px; height: 64px; flex: none; }
+    .ring circle { fill: none; stroke-width: 6; }
+    .ring .track { stroke: var(--indigo-line); }
+    .ring .fill { stroke: var(--state); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%;
+                  transition: stroke-dashoffset 900ms linear, stroke 300ms; }
+    .ring text { fill: var(--ink); font-family: var(--display); font-weight: 900; font-size: 18px; text-anchor: middle; dominant-baseline: central; }
+    .state-word { font-family: var(--display); font-weight: 900; font-size: var(--t-3xl); line-height: 0.9; color: var(--state); }
+    .state-code { font-size: var(--t-xs); color: var(--fog); font-family: ui-monospace, Menlo, monospace; }
+    .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; margin: 0; }
+    .stats div { background: var(--indigo); border-radius: 10px; padding: 0.45rem 0.6rem; }
+    .stats dt { font-size: var(--t-xs); color: var(--fog); }
+    .stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .fault { font-size: var(--t-sm); color: var(--fog); min-height: 1.5em; }
+    .fault.on { color: var(--red); }
+    .actions { display: grid; gap: 0.4rem; }
+    .actions-row { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+    .actions-row span { font-size: var(--t-xs); color: var(--fog); width: 3.2rem; }
+    .mini {
+      appearance: none; border: 0; cursor: pointer; font: inherit; font-size: var(--t-xs); font-weight: 600;
+      padding: 0.35rem 0.6rem; border-radius: 8px; color: var(--ink); background: var(--indigo-raise);
+    }
+    .mini:hover { background: #312a6b; }
+    .mini.break:hover { background: color-mix(in srgb, var(--red) 35%, var(--indigo-raise)); }
+    .mini.fix:hover { background: color-mix(in srgb, var(--glass) 30%, var(--indigo-raise)); }
+
+    /* ---------- lower grid ---------- */
+    .lower { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 0.9fr); gap: 1rem; align-items: start; }
+    .pane { background: var(--indigo-deep); border-radius: 18px; padding: 1.25rem; box-shadow: inset 0 0 0 1.5px var(--indigo-line); }
+    .pane h3 { margin: 0 0 0.25rem; font-family: var(--display); font-weight: 800; font-size: var(--t-xl); }
+    .pane > p { margin: 0 0 1rem; color: var(--fog); font-size: var(--t-sm); }
+
+    .pick { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.9rem; }
+    .pick button { appearance: none; border: 0; cursor: pointer; font: inherit; font-size: var(--t-sm); font-weight: 600;
+      padding: 0.4rem 0.8rem; border-radius: var(--radius-tag); color: var(--ink); background: transparent;
+      box-shadow: inset 0 0 0 1.5px var(--indigo-line); }
+    .pick button[aria-pressed="true"] { background: var(--ink); color: var(--indigo); box-shadow: none; }
+    details { margin-top: 0.75rem; font-size: var(--t-sm); }
+    summary { cursor: pointer; color: var(--fog); }
+    textarea {
+      width: 100%; min-height: 150px; margin-top: 0.5rem; border-radius: 10px; border: 0; padding: 0.7rem;
+      background: var(--indigo); color: var(--ink); font: 0.8125rem/1.5 ui-monospace, Menlo, monospace;
+      box-shadow: inset 0 0 0 1.5px var(--indigo-line);
+    }
+    pre { white-space: pre-wrap; word-break: break-word; font: 0.75rem/1.5 ui-monospace, Menlo, monospace; color: var(--fog);
+          background: var(--indigo); padding: 0.75rem; border-radius: 10px; max-height: 280px; overflow: auto; }
+    .feed { overflow: hidden; margin: 1rem 6px 0; min-height: 120px; }
+    .feed .receipt { font-size: var(--t-xs); padding: 1.4rem 1.1rem calc(1rem + var(--zig)); }
+    .feed .r-verdict { font-size: var(--t-2xl); }
+    .err { color: var(--red); font-size: var(--t-sm); }
+
+    .traffic-controls { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; }
+    .traffic-controls label { font-size: var(--t-sm); color: var(--fog); }
+    select { font: inherit; font-size: var(--t-sm); background: var(--indigo); color: var(--ink); border: 0; border-radius: 8px;
+             padding: 0.35rem 0.5rem; box-shadow: inset 0 0 0 1.5px var(--indigo-line); }
+    .bars { display: grid; gap: 0.5rem; }
+    .bar { display: grid; grid-template-columns: 6.5rem 1fr 2.5rem; gap: 0.6rem; align-items: center; font-size: var(--t-sm); }
+    .bar-track { height: 14px; border-radius: 7px; background: var(--indigo); overflow: hidden; }
+    .bar-fill { height: 100%; width: 0; border-radius: 7px; background: var(--ink); transition: width 300ms var(--ease-out); }
+    .bar.failed .bar-fill { background: var(--red); }
+    .bar b { text-align: right; font-variant-numeric: tabular-nums; }
+    .traffic-note { font-size: var(--t-sm); color: var(--fog); margin-top: 0.9rem; min-height: 1.5em; }
+
+    .timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; max-height: 520px; overflow: auto; }
+    .timeline li { display: grid; grid-template-columns: 4.6rem 10px 1fr; gap: 0.6rem; padding: 0.6rem 0; border-bottom: 1px solid var(--indigo-line); font-size: var(--t-sm); }
+    .timeline time { color: var(--fog); font-variant-numeric: tabular-nums; font-size: var(--t-xs); padding-top: 0.15rem; }
+    .timeline .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--state); margin-top: 0.35rem; }
+    .timeline strong { display: block; font-weight: 600; }
+    .timeline code { font-size: var(--t-xs); color: var(--fog); }
+    .empty { color: var(--fog); font-size: var(--t-sm); }
+
+    .chains { display: grid; gap: 0.6rem; }
+    .chain { display: grid; grid-template-columns: 9.5rem 1fr; gap: 1rem; align-items: center; padding: 0.75rem 1rem; border-radius: 14px; background: var(--indigo-deep); box-shadow: inset 0 0 0 1.5px var(--indigo-line); }
+    .chain code { font-size: var(--t-sm); }
+    .chain-steps { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+    .chain-steps .chip { font-size: var(--t-xs); font-weight: 600; padding: 0.2rem 0.6rem; border-radius: 999px; background: var(--state); color: var(--indigo-deep); }
+    .chain-steps .chip.first { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .chain-steps .arrow { color: var(--fog); font-size: var(--t-xs); }
+
+    .global { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+    footer { padding-block: 3rem; color: var(--fog); font-size: var(--t-sm); }
+
+    @media (max-width: 1180px) {
+      .engines { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .lower { grid-template-columns: 1fr 1fr; }
+      .lower .pane:last-child { grid-column: 1 / -1; }
+    }
+    @media (max-width: 680px) {
+      .engines, .lower { grid-template-columns: 1fr; }
+      .chain { grid-template-columns: 1fr; gap: 0.4rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="island" id="island" role="status" aria-live="polite" data-state="CLOSED">
+    <span class="island-dot" aria-hidden="true"></span>
+    <span class="island-title" id="island-title">Connecting…</span>
+    <span class="island-detail" id="island-detail"></span>
+  </div>
+
+  <div class="frame">
+    <header class="top">
+      <div class="top-left">
+        <a class="wordmark" href="/"><span class="wordmark-tag" aria-hidden="true"></span>ShopSplain AI Gateway</a>
+        <h1>Operator console</h1>
+        <span class="conn" id="conn" data-state="HALF_OPEN">Connecting</span>
+      </div>
+      <nav aria-label="Main">
+        <a href="/">Home</a>
+        <a href="/demo-store">Demo store</a>
+        <a href="/docs">API reference</a>
+        <a href="/metrics">Metrics</a>
+      </nav>
+    </header>
+
+    <main>
+      <h2 class="sec">Engines <small id="breaker-rules"></small></h2>
+      <div class="engines" id="engines"></div>
+
+      <h2 class="sec">Try it
+        <span class="global">
+          <button class="btn btn-quiet btn-small" type="button" id="clear-all">Clear all faults</button>
+          <button class="btn btn-quiet btn-small" type="button" id="reset-all">Reset all fuses</button>
+        </span>
+      </h2>
+      <div class="lower">
+        <section class="pane" aria-labelledby="an-title">
+          <h3 id="an-title">Analyse a product</h3>
+          <p>Runs the full product-analysis route, with failover.</p>
+          <div class="pick" id="pick"></div>
+          <button class="btn btn-small" type="button" id="analyse">Print verdict</button>
+          <details>
+            <summary>Use your own product JSON</summary>
+            <textarea id="custom" spellcheck="false" aria-label="Product JSON"></textarea>
+          </details>
+          <div class="feed"><div id="receipt"></div></div>
+          <details>
+            <summary>Raw response</summary>
+            <pre id="raw">Nothing yet.</pre>
+          </details>
+        </section>
+
+        <section class="pane" aria-labelledby="tr-title">
+          <h3 id="tr-title">Send traffic</h3>
+          <p>Fires a batch of questions and counts which engine answered each one. Break an engine first to watch the load move.</p>
+          <div class="traffic-controls">
+            <label for="n">Questions</label>
+            <select id="n"><option>10</option><option selected>20</option><option>50</option></select>
+            <label for="par">at once</label>
+            <select id="par"><option>1</option><option selected>4</option><option>8</option></select>
+            <button class="btn btn-small" type="button" id="send">Send</button>
+          </div>
+          <div class="bars" id="bars"></div>
+          <p class="traffic-note" id="traffic-note"></p>
+        </section>
+
+        <section class="pane" aria-labelledby="tl-title">
+          <h3 id="tl-title">What happened</h3>
+          <p>Fuse changes from every gateway sharing this Redis, newest first.</p>
+          <ol class="timeline" id="timeline"><li class="empty">No changes yet. Break an engine to see one.</li></ol>
+        </section>
+      </div>
+
+      <h2 class="sec">Routing <small>Each task tries engines left to right; the outlined one answers next.</small></h2>
+      <div class="chains" id="chains"></div>
+    </main>
+
+    <footer>ShopSplain AI Gateway <span id="version"></span>. Metrics are scraped by Prometheus from <a href="/metrics">/metrics</a>.</footer>
+  </div>
+
+  <script src="/static/demo-data.js"></script>
+  <script src="/static/gateway-client.js"></script>
+  <script src="/static/receipt.js"></script>
+  <script>
+  (async function () {
+    "use strict";
+    const SS = window.ShopSplain, R = window.ShopSplainReceipt, el = R.el;
+    const DEMO = window.SHOPSPLAIN_DEMO;
+    const $ = (s) => document.querySelector(s);
+    const STATE_WORD = { CLOSED: "Working", OPEN: "Resting", HALF_OPEN: "Testing" };
+
+    /* island */
+    const island = $("#island"); let islandTimer; let restState = { title: "Connecting…", state: "CLOSED" };
+    function narrate(title, detail, state, hold = 4000) {
+      island.dataset.state = state; $("#island-title").textContent = title; $("#island-detail").textContent = detail || "";
+      island.classList.toggle("is-open", Boolean(detail)); clearTimeout(islandTimer); islandTimer = setTimeout(rest, hold);
+    }
+    function rest() { island.classList.remove("is-open"); island.dataset.state = restState.state;
+      $("#island-title").textContent = restState.title; $("#island-detail").textContent = ""; }
+
+    const client = await SS.connect();
+
+    /* engine panels */
+    const panels = {};
+    const RING = 2 * Math.PI * 26;
+    function buildPanel(p) {
+      const panel = el("article", { class: "engine", "data-state": "CLOSED", "aria-label": SS.ENGINE_NAMES[p] });
+      panel.innerHTML = `
+        <div class="engine-head"><span class="engine-name"></span><span class="tag"></span></div>
+        <div class="engine-state">
+          <svg class="ring" viewBox="0 0 64 64" aria-hidden="true">
+            <circle class="track" cx="32" cy="32" r="26"></circle>
+            <circle class="fill" cx="32" cy="32" r="26" stroke-dasharray="${RING}" stroke-dashoffset="0"></circle>
+            <text x="32" y="33"></text>
+          </svg>
+          <div><div class="state-word"></div><div class="state-code"></div></div>
+        </div>
+        <dl class="stats">
+          <div><dt>Failures</dt><dd data-k="fail"></dd></div>
+          <div><dt>Test passes</dt><dd data-k="pass"></dd></div>
+          <div><dt>Test slots</dt><dd data-k="slot"></dd></div>
+        </dl>
+        <div class="fault"></div>
+        <div class="actions">
+          <div class="actions-row"><span>Break</span></div>
+          <div class="actions-row"><span>Fix</span></div>
+        </div>`;
+      panel.querySelector(".engine-name").textContent = SS.ENGINE_NAMES[p];
+      const [breakRow, fixRow] = panel.querySelectorAll(".actions-row");
+      const act = (row, cls, label, fn, title) => {
+        const b = el("button", { class: `mini ${cls}`, type: "button", text: label, title });
+        b.addEventListener("click", async () => {
+          try { await fn(); } catch (e) { narrate("Action failed", e.message, "OPEN"); }
+          tick();
+        });
+        row.append(b);
+      };
+      const name = SS.ENGINE_NAMES[p];
+      act(breakRow, "break", "Error 500", () => client.inject(p, "error", { error_code: 500 })
+        .then(() => narrate(`${name} now returns 500s`, "Three failures in a row will trip its fuse.", "OPEN")), "Every call fails with HTTP 500");
+      act(breakRow, "break", "Rate limit", () => client.inject(p, "rate_limit")
+        .then(() => narrate(`${name} is rate-limited`, "Every call fails with HTTP 429.", "OPEN")), "Every call fails with HTTP 429");
+      act(breakRow, "break", "Slow 2s", () => client.inject(p, "latency", { latency_seconds: 2 })
+        .then(() => narrate(`${name} is slow`, "Calls take 2 extra seconds but still succeed.", "HALF_OPEN")), "Adds 2 seconds of latency");
+      act(breakRow, "break", "Trip now", () => client.inject(p, "force_open"), "Open the fuse immediately");
+      act(fixRow, "fix", "Probe", async () => {
+        const r = await client.probe(p);
+        narrate(`Probe ${r.probe_result === "success" ? "passed" : "failed"} for ${name}`,
+          `${STATE_WORD[r.state_before]} → ${STATE_WORD[r.state_after]}${r.healed ? ". Healed." : ""}`, r.state_after);
+      }, "Send one health probe; it counts as a test answer");
+      act(fixRow, "fix", "Clear fault", () => client.clearFault(p), "Remove this engine's injected fault");
+      act(fixRow, "fix", "Reset fuse", () => client.reset(p), "Close the fuse and zero its counters");
+      $("#engines").append(panel);
+      return panel;
+    }
+    SS.PROVIDERS.forEach((p) => (panels[p] = buildPanel(p)));
+
+    function renderEngines(status) {
+      const faults = {};
+      (status.active_faults || []).forEach((f) => (faults[f.provider || "all"] = f));
+      let down = 0, testing = 0;
+      for (const [p, cb] of Object.entries(status.circuit_breakers)) {
+        const panel = panels[p] || (panels[p] = buildPanel(p));
+        panel.dataset.state = cb.state;
+        if (cb.state === "OPEN") down++; if (cb.state === "HALF_OPEN") testing++;
+        const tag = panel.querySelector(".tag");
+        const live = status.providers_live && status.providers_live[p];
+        tag.textContent = p === "mock" ? "Rules engine" : live ? "Live key" : "Simulated";
+        tag.classList.toggle("live", Boolean(live) && p !== "mock");
+        tag.title = p === "mock" ? "The offline rules engine; always available"
+          : live ? "Calls the real provider" : "No API key: the rules engine answers in its place";
+        panel.querySelector(".state-word").textContent = STATE_WORD[cb.state];
+        panel.querySelector(".state-code").textContent = `${cb.state}, ${cb.storage}`;
+        const fill = panel.querySelector(".fill"), txt = panel.querySelector(".ring text");
+        let frac;
+        if (cb.state === "OPEN") { frac = (cb.time_until_half_open || 0) / cb.cooldown_seconds; txt.textContent = Math.ceil(cb.time_until_half_open || 0); }
+        else if (cb.state === "HALF_OPEN") { frac = cb.success_count / cb.success_threshold; txt.textContent = `${cb.success_count}/${cb.success_threshold}`; }
+        else { frac = 1 - cb.failure_count / cb.threshold; txt.textContent = cb.failure_count ? `${cb.failure_count}✕` : "OK"; }
+        fill.style.strokeDashoffset = String(RING * (1 - frac));
+        panel.querySelector('[data-k="fail"]').textContent = cb.state === "CLOSED" ? `${cb.failure_count} of ${cb.threshold}` : "Tripped";
+        panel.querySelector('[data-k="pass"]').textContent = `${cb.success_count} of ${cb.success_threshold}`;
+        panel.querySelector('[data-k="slot"]').textContent = `${cb.half_open_inflight} of ${cb.half_open_max_calls}`;
+        const f = faults[p] || faults.all;
+        const fault = panel.querySelector(".fault");
+        fault.classList.toggle("on", Boolean(f));
+        fault.textContent = !f ? "No fault injected."
+          : f.fault_type === "latency" ? `Injected: ${f.latency_seconds}s extra latency`
+          : f.fault_type === "rate_limit" ? "Injected: rate limit (429)"
+          : f.fault_type === "error" ? `Injected: error ${f.error_code}` : `Injected: ${f.fault_type}`;
+      }
+      const n = Object.keys(status.circuit_breakers).length;
+      restState = { title: down || testing ? `${n - down} of ${n} engines answering${testing ? `, ${testing} testing` : ""}` : `All ${n} engines answering`,
+                    state: down ? "OPEN" : testing ? "HALF_OPEN" : "CLOSED" };
+      if (!island.classList.contains("is-open")) rest();
+      const any = Object.values(status.circuit_breakers)[0];
+      if (any) $("#breaker-rules").textContent =
+        `A fuse trips after ${any.threshold} failures in a row, rests ${any.cooldown_seconds}s, then needs ${any.success_threshold} good test answers.`;
+    }
+
+    function renderChains(status) {
+      const box = $("#chains");
+      box.replaceChildren(...Object.entries(status.active_routing_rules).map(([task, chain]) => {
+        const steps = el("div", { class: "chain-steps" });
+        let marked = false;
+        chain.forEach((p, i) => {
+          const cb = status.circuit_breakers[p]; const st = cb ? cb.state : "CLOSED";
+          const chip = el("span", { class: "chip", "data-state": st, text: SS.ENGINE_NAMES[p] || p });
+          if (!marked && st !== "OPEN") { chip.classList.add("first"); marked = true; }
+          if (i) steps.append(el("span", { class: "arrow", "aria-hidden": "true", text: "then" }));
+          steps.append(chip);
+        });
+        return el("div", { class: "chain" }, el("code", { text: task }), steps);
+      }));
+    }
+
+    /* timeline */
+    const seen = new Set(); let first = true;
+    function renderTimeline(events) {
+      const list = $("#timeline");
+      if (!events.length) return;
+      list.replaceChildren(...events.map((e) => {
+        const d = SS.describeEvent(e);
+        const t = new Date(e.ts * 1000);
+        return el("li", { "data-state": e.to_state },
+          el("time", { datetime: t.toISOString(), text: t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) }),
+          el("span", { class: "dot", "aria-hidden": "true" }),
+          el("div", {}, el("strong", { text: d.title }), el("code", { text: `${e.from_state} → ${e.to_state}, ${e.reason}` })));
+      }));
+      events.slice().reverse().forEach((e) => {
+        if (seen.has(e.id)) return; seen.add(e.id);
+        if (!first) { const d = SS.describeEvent(e); narrate(d.title, d.detail, e.to_state); }
+      });
+      first = false;
+    }
+
+    async function tick() {
+      try {
+        const status = await client.status();
+        renderEngines(status); renderChains(status);
+        renderTimeline(await client.events(40));
+        const conn = $("#conn");
+        conn.dataset.state = client.mode === "live" ? (status.redis_connected ? "CLOSED" : "HALF_OPEN") : "HALF_OPEN";
+        conn.textContent = client.mode === "live"
+          ? (status.redis_connected ? "Live, fuses shared in Redis" : "Live, fuses in memory (no Redis)")
+          : "Preview: simulated in your browser";
+        $("#version").textContent = status.gateway_version;
+      } catch (e) {
+        $("#conn").dataset.state = "OPEN"; $("#conn").textContent = "Gateway not responding";
+      }
+    }
+
+    /* analyse */
+    let chosen = DEMO[0].product;
+    DEMO.forEach((d, i) => {
+      const b = el("button", { type: "button", "aria-pressed": String(i === 0), text: d.label });
+      b.addEventListener("click", () => {
+        chosen = d.product; $("#custom").value = JSON.stringify(d.product, null, 2);
+        document.querySelectorAll("#pick button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      });
+      $("#pick").append(b);
+    });
+    $("#custom").value = JSON.stringify(chosen, null, 2);
+    let slip = 100;
+    $("#analyse").addEventListener("click", async () => {
+      let product;
+      try { product = JSON.parse($("#custom").value); }
+      catch (e) { $("#raw").textContent = `That JSON doesn't parse: ${e.message}`; return; }
+      if (!product.title) { $("#raw").textContent = "The product needs at least a \"title\"."; return; }
+      $("#analyse").disabled = true;
+      try {
+        const res = await client.analyze(product);
+        R.print($("#receipt"), R.verdict(res, product, ++slip));
+        $("#raw").textContent = JSON.stringify(res, null, 2);
+      } catch (e) {
+        R.print($("#receipt"), R.noSale(e, ++slip));
+        $("#raw").textContent = e.message;
+      } finally { $("#analyse").disabled = false; tick(); }
+    });
+
+    /* traffic */
+    $("#send").addEventListener("click", async () => {
+      const total = Number($("#n").value), par = Number($("#par").value);
+      const counts = {}; let done = 0, failed = 0; const lat = [];
+      $("#send").disabled = true;
+      const draw = () => {
+        const keys = [...SS.PROVIDERS, "failed"];
+        $("#bars").replaceChildren(...keys.map((k) => {
+          const v = k === "failed" ? failed : counts[k] || 0;
+          return el("div", { class: `bar${k === "failed" ? " failed" : ""}` },
+            el("span", { text: k === "failed" ? "No answer" : SS.ENGINE_NAMES[k] }),
+            el("span", { class: "bar-track" }, Object.assign(el("span", { class: "bar-fill" }), { style: `width:${(v / total) * 100}%` })),
+            el("b", { text: String(v) }));
+        }));
+        lat.sort((a, b) => a - b);
+        const p50 = lat.length ? Math.round(lat[Math.floor(lat.length / 2)]) : 0;
+        $("#traffic-note").textContent = `${done} of ${total} sent${lat.length ? `, median ${p50} ms` : ""}.`;
+      };
+      let next = 0;
+      async function worker() {
+        while (next < total) {
+          next++;
+          try { const r = await client.analyze(chosen); counts[r.provider_used] = (counts[r.provider_used] || 0) + 1; lat.push(r.latency_ms); }
+          catch (_) { failed++; }
+          done++; draw();
+        }
+      }
+      draw();
+      await Promise.all(Array.from({ length: par }, worker));
+      $("#send").disabled = false; tick();
+    });
+
+    $("#clear-all").addEventListener("click", async () => { await client.clearFault(); narrate("All faults cleared", "Engines recover once their fuses cool down and pass their tests.", "HALF_OPEN"); tick(); });
+    $("#reset-all").addEventListener("click", async () => { await client.reset(); narrate("All fuses reset", "Every engine is back in rotation.", "CLOSED"); tick(); });
+
+    await tick();
+    let timer = setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", () => {
+      clearInterval(timer); if (document.visibilityState === "visible") { tick(); timer = setInterval(tick, 1000); }
+    });
+  })();
+  </script>
+</body>
+</html>
