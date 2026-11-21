@@ -19,3 +19,18 @@ jobs:
         run: |
           for f in extension/*.js gateway/static/*.js; do node --check "$f"; done
           python -c "import json; json.load(open('extension/manifest.json'))"
+
+  docker-compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stack
+        run: docker compose up -d --build
+      - name: Smoke test
+        run: ./scripts/smoke_test.sh
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop
+        if: always()
+        run: docker compose down -v

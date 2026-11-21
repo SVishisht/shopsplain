@@ -167,3 +167,60 @@ def test_status_reports_storage_and_canaries(server):
     status = cb.get_status()
     assert status.state == CircuitState.HALF_OPEN
     assert status.half_open_inflight == 1
+
+
+class SlowRedis:
+    """Wraps a client and adds latency to every round trip, like a Redis across a network.
+
+    Latency is what widens the gap between a read and a write. With it, the
+    pre-Lua breaker recorded the same CLOSED -> OPEN trip twice in 5 of 5 runs.
+    """
+
+    def __init__(self, client, delay=0.02):
+        self._client, self._delay = client, delay
+
+    def __getattr__(self, name):
+        attr = getattr(self._client, name)
+        if not callable(attr) or name == "register_script":
+            return attr
+
+        def slow(*args, **kwargs):
+            time.sleep(self._delay)
+            return attr(*args, **kwargs)
+        return slow
+
+    def register_script(self, script):
+        from redis.commands.core import Script
+        return Script(self, script)
+
+
+def make_slow_pair(server, **kwargs):
+    return tuple(
+        RedisCircuitBreaker("openai", redis_client=SlowRedis(fakeredis.FakeRedis(server=server)), **kwargs)
+        for _ in range(2)
+    )
+
+
+def test_trip_recorded_once_under_network_latency(server):
+    a, b = make_slow_pair(server, failure_threshold=3, recovery_cooldown_seconds=10)
+    a.record_failure()
+    a.record_failure()
+    threads = [threading.Thread(target=cb.record_failure) for cb in (a, b)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert transitions(fakeredis.FakeRedis(server=server)).count(("CLOSED", "OPEN")) == 1
+
+
+def test_one_canary_under_network_latency(server):
+    a, b = make_slow_pair(server, failure_threshold=1, recovery_cooldown_seconds=0.05)
+    a.force_trip()
+    time.sleep(0.08)
+    admitted = []
+    threads = [threading.Thread(target=lambda cb=cb: admitted.append(cb.can_execute()[0])) for cb in (a, b) * 3]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sum(admitted) == 1

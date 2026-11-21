@@ -107,10 +107,11 @@ All settings are environment variables or `.env` entries; see [`.env.example`](.
 ## Tests
 
 ```bash
-pytest -q        # 58 tests, no network or API keys needed
+pytest -q                                            # 60 tests, no network or API keys needed
+docker compose up -d --build && ./scripts/smoke_test.sh   # end-to-end check of the full stack
 ```
 
-They run against `fakeredis` with Lua support, so the real breaker script is exercised. Coverage includes every state transition in both Redis and in-memory modes, two breaker instances racing on one Redis (exactly one trip, exactly one promotion to `HALF_OPEN`), canary slot limits and lease expiry, Redis outage fallback and recovery, the rules engine's verdicts, failover routing, chaos injection and every API endpoint.
+They run against `fakeredis` with Lua support, so the real breaker script is exercised. Coverage includes every state transition in both Redis and in-memory modes, two breaker instances racing on one Redis (exactly one trip, exactly one promotion to `HALF_OPEN`), canary slot limits and lease expiry, races under simulated network latency, Redis outage fallback and recovery, the rules engine's verdicts, failover routing, chaos injection and every API endpoint. See [docs/TESTING.md](docs/TESTING.md) for the Docker smoke test and the manual extension checklist.
 
 ## Layout
 
