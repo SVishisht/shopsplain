@@ -71,7 +71,7 @@ def test_overpriced_detection():
 
 
 def test_chat_reply_routes_by_intent():
-    assert "Review check" in rules_engine.chat_reply(SHADY, "are the reviews fake?")
+    assert "look manufactured" in rules_engine.chat_reply(SHADY, "are the reviews fake?")
     assert "%" in rules_engine.chat_reply(GOOD, "is this a good price?")
     assert "offline" in rules_engine.chat_reply(GOOD, "any alternatives?")
 

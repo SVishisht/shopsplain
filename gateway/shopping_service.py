@@ -11,13 +11,17 @@ from gateway.schemas import (
     ChatResponse
 )
 from gateway.router import SelfHealingRouter
-from gateway import rules_engine
+from gateway import persona, rules_engine
 from gateway.budget import AnswerCache, fingerprint
 from gateway.config import settings
 from gateway.metrics import CACHE_LOOKUPS_TOTAL
 from gateway.rules_engine import PRODUCT_MARKER
 
 logger = logging.getLogger("shopsplain.shopping_service")
+
+
+# Bump when the assistant's voice or prompts change, so cached answers in the old voice expire.
+PERSONA_VERSION = "splain-1"
 
 
 class ShoppingAssistantService:
@@ -40,7 +44,7 @@ class ShoppingAssistantService:
         Executes end-to-end shopping analysis: verdict, deal rating, fake review risk, alternatives.
         Uses self-healing gateway routing across LLM providers.
         """
-        cache_key = fingerprint("analysis", self._product_key(product))
+        cache_key = fingerprint("analysis", PERSONA_VERSION, self._product_key(product))
         cached = self.cache.get(cache_key)
         CACHE_LOOKUPS_TOTAL.labels(route="product_analysis", result="hit" if cached else "miss").inc()
         if cached:
@@ -82,7 +86,13 @@ class ShoppingAssistantService:
             parsed_data = rules_engine.analyze(json.loads(self._product_json(product)))
             gateway_result["simulated"] = True
 
+        note = str(parsed_data.get("nerd_note") or "").strip()
+        if not note.lower().startswith(("um, actually", "um actually")) or len(note) > 220:
+            # Keep the voice consistent: fall back to the rules engine's fact-based line.
+            note = rules_engine.analyze(json.loads(self._product_json(product)))["nerd_note"]
+
         response = ProductAnalysisResponse(
+            nerd_note=note,
             verdict=self._map_verdict(parsed_data.get("verdict")),
             score=max(0, min(100, int(parsed_data.get("score", 50) or 50))),
             summary=parsed_data.get("summary", "Analysis completed."),
@@ -117,16 +127,13 @@ class ShoppingAssistantService:
         # Single-question chats (the quick-question buttons) are cacheable.
         cache_key = None
         if len(messages) == 1 and messages[0].role == "user":
-            cache_key = fingerprint("chat", self._product_key(product), messages[0].content)
+            cache_key = fingerprint("chat", PERSONA_VERSION, self._product_key(product), messages[0].content)
             cached = self.cache.get(cache_key)
             CACHE_LOOKUPS_TOTAL.labels(route="chat", result="hit" if cached else "miss").inc()
             if cached:
                 return ChatResponse(**cached, cached=True, latency_ms=0.0, failover_occurred=False, failover_history=[])
 
-        sys_prompt = (
-            "You are ShopSplain, a helpful shopping assistant. Answer in two or three plain "
-            "sentences, be honest about weaknesses, and never invent specifications."
-        )
+        sys_prompt = persona.CHAT_SYSTEM_PROMPT
         if product:
             sys_prompt += (
                 f"\nContext: User is currently viewing: '{product.title}', priced at {product.currency or '$'}{product.price}. "
@@ -178,7 +185,8 @@ Please analyze this product and return a JSON object with this exact structure:
   "fake_review_risk": "Low Risk" | "Moderate Risk" | "High Risk - Suspicious Patterns",
   "fake_review_rationale": "Detailed reason checking review distribution, generic buzzwords, or verified ratio",
   "price_analysis": "Assessment of current price vs value delivered",
-  "better_alternatives": ["Name or brand of alternative 1", "Alternative 2"]
+  "better_alternatives": ["Name or brand of alternative 1", "Alternative 2"],
+  {persona.ANALYSIS_NOTE_INSTRUCTION}
 }}
 
 PRODUCT DETAILS:

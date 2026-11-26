@@ -39,15 +39,16 @@ uvicorn gateway.main:app --port 8000      # uses Redis on localhost:6379 if it's
 
 1. Open `chrome://extensions`, switch on **Developer mode**, choose **Load unpacked** and select the `extension/` folder.
 2. Visit a product page (Amazon, Walmart, eBay, Best Buy, or any shop that publishes schema.org product data), or the [demo store](http://localhost:8000/demo-store).
-3. A small pixel-art assistant pops up in the corner and offers to check the listing.
+3. **Splain**, a small pixel-art nerd, pops up in the corner and offers to check the listing. He's the "um, actually" friend you bring shopping: pedantic about numbers, suspicious of fake reviews, always on your side. His verdicts stay plain; the personality lives in one line under each verdict and in his chat answers. See [docs/ASSISTANT.md](docs/ASSISTANT.md) for his character sheet.
 
 ![The assistant on the demo store: a pixel-art nerd with a raised finger, next to a verdict for Sony headphones](docs/screenshots/extension.png)
 
 What it does:
 
-- **Greets you once per page** with something specific to the listing ("87% off is a big discount. Want me to check it before you buy?"), then waits quietly. Click him to bring the bubble back.
-- **Wags his finger while thinking**, with a progress line built from the page itself ("Comparing $298.00 with $399.99…").
-- **Answers in a plain bubble**: verdict, a 10-block score meter, price and review checks, pros and cons, then quick questions ("Is the price fair?") and a free-text box.
+- **Greets you once per page** with something specific to the listing ("87% off? I have questions."), then waits quietly. Click him to bring the bubble back.
+- **Wags his finger while thinking**, with a progress line built from the page itself ("Calculating the real discount on $298.00, to the cent…").
+- **Answers in a plain bubble**: verdict, a 10-block score meter, price and review checks, one "um, actually" note built from a real finding ("Um, actually, '87% off' only means something if anyone ever paid $149.99."), pros and cons, then quick questions and a free-text box.
+- **Hover over him** for a shopping fun fact. Poke him too much and he'll tell you.
 - **Interactive**: his eyes follow your cursor, you can drag him anywhere (the spot is remembered), Esc closes the bubble, and he's a real button for keyboard users.
 - **Optional 8-bit sounds**, generated with Web Audio (no audio files), off by default.
 - **Easy to silence**: the ⋯ menu hides him on a site, and the popup's Gateway tab turns him off everywhere.
@@ -131,7 +132,7 @@ All settings are environment variables or `.env` entries; see [`.env.example`](.
 ## Tests
 
 ```bash
-pytest -q                                            # 68 tests, no network or API keys needed
+pytest -q                                            # 74 tests, no network or API keys needed
 docker compose up -d --build && ./scripts/smoke_test.sh   # end-to-end check of the full stack
 ```
 
@@ -147,6 +148,7 @@ gateway/
   providers.py        LiteLLM adapter; routes keyless engines to the rules engine
   rules_engine.py     Offline product analysis and chat
   budget.py           Answer cache and per-provider daily caps
+  persona.py          Splain's voice: chat prompt and offline phrasing
   shopping_service.py Prompts, JSON parsing, response shaping
   chaos.py            Fault injection
   metrics.py          Prometheus metrics

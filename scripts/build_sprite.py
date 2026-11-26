@@ -75,71 +75,60 @@ def mouth(g, open_=False):
 # Index finger rises from the LEFT edge of the fist; the curled fingers show as
 # horizontal creases across the front, and the thumb wraps under them. Keeping the
 # finger on the side (not centred) is what makes this read as pointing.
-HAND_UP = [
-    "..oo......",
-    ".oyho.....",
-    ".oyyo.....",
-    ".oyyo.....",
-    ".oyyo.....",
-    ".oyyo.....",
-    ".oyyo.....",
+# Index finger: long, two pixels wide, with a fingernail highlight, rising from the
+# side of a compact fist. The thumb crosses the curled fingers diagonally, which is
+# what separates "pointing up" from a sideways thumbs-up at small sizes.
+_FIST = [
     ".oyyooooo.",
     "ooyyoyyyyo",
     "oyyyoooooo",
     "oyyyyyyyso",
     "oyyooooooo",
-    "oyyyyyyyso",
-    "oyyyooooso",
+    "oyoyyyyyso",
+    "oyyoooyyso",
+    "oyyyyyoyso",
     ".oyyyyysso",
     "..ossssso.",
     "...ooooo..",
 ]
+HAND_UP = [
+    "..oo......",
+    ".ohho.....",
+    ".oyyo.....",
+    ".oyyo.....",
+    ".oyyo.....",
+    ".oyyo.....",
+    ".oyyo.....",
+    ".oyyo.....",
+] + _FIST
 HAND_TILT = [
     "...oo.....",
-    "..oyho....",
+    "..ohho....",
     "..oyyo....",
     ".oyyo.....",
     ".oyyo.....",
     ".oyyo.....",
     ".oyyo.....",
-    ".oyyooooo.",
-    "ooyyoyyyyo",
-    "oyyyoooooo",
-    "oyyyyyyyso",
-    "oyyooooooo",
-    "oyyyyyyyso",
-    "oyyyooooso",
-    ".oyyyyysso",
-    "..ossssso.",
-    "...ooooo..",
-]
+    ".oyyo.....",
+] + _FIST
 HAND_DOWN = [
     "..........",
     "..........",
     "..........",
     "..........",
     "..........",
+    "..........",
     "..oo......",
-    ".oyho.....",
-    ".oyyooooo.",
-    "ooyyoyyyyo",
-    "oyyyoooooo",
-    "oyyyyyyyso",
-    "oyyooooooo",
-    "oyyyyyyyso",
-    "oyyyooooso",
-    ".oyyyyysso",
-    "..ossssso.",
-    "...ooooo..",
-]
+    ".ohho.....",
+] + _FIST
 
-def hand(g, rows, ox=2, oy=8):
+def hand(g, rows, ox=2, oy=6):
     for j, row in enumerate(rows):
         for i, c in enumerate(row):
             if c != ".": g[oy + j][ox + i] = c
 
 def frame(look=0, blink=False, hand_rows=HAND_UP, open_=False, hand_dy=0):
-    g = blank(); face(g); glasses(g, look, blink); mouth(g, open_); hand(g, hand_rows, oy=8 + hand_dy)
+    g = blank(); face(g); glasses(g, look, blink); mouth(g, open_); hand(g, hand_rows, oy=6 + hand_dy)
     return ["".join(r) for r in g]
 
 FRAMES = {

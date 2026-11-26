@@ -163,6 +163,23 @@ li.con::before { content: "−"; color: #c62f24; }
 .qa .a.pending { color: #5f5a86; }
 .qa .a.err { color: #c62f24; }
 
+/* Splain's one-line aside: his voice, set apart from the plain verdict */
+.note {
+  font-style: italic;
+  border-left: 3px solid #ffc145;
+  padding: 2px 0 2px 10px;
+  color: #3d3766;
+}
+
+/* Hover fun fact */
+.tip {
+  position: fixed; max-width: 260px; padding: 8px 10px;
+  font: 400 12.5px/1.45 "SS Hanken Grotesk", system-ui, sans-serif; color: #1b1640;
+  background: #fff; border: 2px solid #1b1640; box-shadow: 3px 3px 0 rgba(27, 22, 64, 0.25);
+  pointer-events: none;
+}
+.tip[hidden] { display: none; }
+
 .foot { font-size: 11.5px; color: #5f5a86; margin: 4px 0 0 !important; }
 
 @media (prefers-reduced-motion: reduce) {

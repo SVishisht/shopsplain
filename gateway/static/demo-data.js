@@ -38,6 +38,7 @@ window.SHOPSPLAIN_DEMO = [
    ]
   },
   "offline": {
+   "nerd_note": "Um, actually, 4.6★ across 8,920 reviews is very hard to fake. I tried to find a catch.",
    "verdict": "Strong Buy",
    "score": 89,
    "summary": "Sony WH-1000XM5 Wireless Noise Canceling Headphones is well reviewed and worth the money. The current price is a real discount.",
@@ -94,6 +95,7 @@ window.SHOPSPLAIN_DEMO = [
    ]
   },
   "offline": {
+   "nerd_note": "Um, actually, it costs more than its own list price. That's the opposite of a sale.",
    "verdict": "Consider",
    "score": 70,
    "summary": "Kindle Paperwhite 16 GB (2024) is a reasonable buy with a few things to check first. It's priced above its reference price.",
@@ -152,6 +154,7 @@ window.SHOPSPLAIN_DEMO = [
    ]
   },
   "offline": {
+   "nerd_note": "Um, actually, '87% off' only means something if anyone ever paid $149.99.",
    "verdict": "Do Not Buy",
    "score": 28,
    "summary": "Skip Pro Max Wireless Earbuds 2026 Edition for now. The discount is too deep to trust. Some of the reviews look manufactured.",

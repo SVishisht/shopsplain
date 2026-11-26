@@ -90,6 +90,7 @@ class ProductAnalysisResponse(BaseModel):
     circuit_breaker_states: Dict[str, str] = Field(default_factory=dict)
     simulated: bool = Field(False, description="True when the answer came from the offline rules engine, not a live LLM")
     cached: bool = Field(False, description="True when the answer was served from the answer cache (no LLM call)")
+    nerd_note: str = Field("", description="One 'um, actually' line from Splain, the assistant, based on a fact in the analysis")
 
 
 class ChatMessage(BaseModel):

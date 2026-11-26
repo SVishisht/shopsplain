@@ -1,5 +1,5 @@
 /**
- * ShopSplain in-page assistant: a pixel-art nerd who pops up on product pages,
+ * Splain, ShopSplain's in-page assistant: a pixel-art nerd who pops up on product pages,
  * offers to check the listing, wags his finger while thinking, and answers in a
  * plain, serious speech bubble.
  *
@@ -26,6 +26,32 @@
     ["What goes wrong?", "What problems do buyers complain about?"],
   ];
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* Splain's voice: a friendly pedant who corrects the listing, never the shopper.
+     These are his own lines; answers from the gateway already arrive in his voice. */
+  const LINES = {
+    greet: "Before you buy this, may I check the price and the reviews? I have a system.",
+    greetDiscount: (off) => `${off}% off? I have questions. Want me to check it before you buy?`,
+    greetFewReviews: (r, n) => `A ${r}★ rating from only ${n} reviews? Statistically suspicious. Want me to check?`,
+    thinkingSay: "Hmm. One moment…",
+    pending: "Consulting my notes…",
+    verdictSay: { good: "Um, actually… this one's good.", bad: "Um, actually… I'd skip it.", mid: "Um, actually… it depends." },
+    errorSay: "Um, actually… I'm stuck.",
+    errorLead: "I can't reach the ShopSplain gateway, which is technically my brain.",
+    askError: "Um, actually, I couldn't get an answer just now. Try again in a moment.",
+    pokes: [
+      ["Please stop poking me.", "I'm trying to look smart."],
+      ["Um, actually, that's my face."],
+      ["Poking is not a supported input method.", "Try the buttons."],
+    ],
+    // Fun facts for when you hover over him. Each is well documented.
+    facts: [
+      "Fun fact: the shopping trolley was invented in 1937 by Sylvan Goldman, an Oklahoma grocer.",
+      "Fun fact: the first barcode scanned at a checkout was on a pack of Wrigley's gum, in 1974.",
+      "Fun fact: prices ending in .99 are called charm pricing. It works on everyone. Even me.",
+      "Fun fact: one of the first secure online purchases was a Sting CD, in 1994.",
+    ],
+  };
 
   function el(tag, attrs, ...kids) {
     const n = document.createElement(tag);
@@ -121,18 +147,19 @@
     root.append(el("link", { rel: "stylesheet", href: chrome.runtime.getURL("buddy.css") }));
 
     const svg = buildSprite();
-    const spriteBtn = el("button", { class: "sprite", type: "button", "aria-label": "ShopSplain assistant", "aria-expanded": "false" }, svg);
+    const spriteBtn = el("button", { class: "sprite", type: "button", "aria-label": "Splain, your shopping assistant", "aria-expanded": "false" }, svg);
+    const tip = el("div", { class: "tip", role: "tooltip", hidden: "" });
     const shadow = el("span", { class: "floor", "aria-hidden": "true" });
     const body = el("div", { class: "body", "aria-live": "polite" });
     const say = el("span", { class: "say", text: "Um, actually…" });
     const menuBtn = el("button", { class: "icon", type: "button", "aria-label": "Assistant options", "aria-haspopup": "true", text: "⋯" });
     const closeBtn = el("button", { class: "icon", type: "button", "aria-label": "Close", text: "×" });
     const menu = el("div", { class: "menu", role: "menu", hidden: "" });
-    const bubble = el("section", { class: "bubble", role: "dialog", "aria-label": "ShopSplain", hidden: "" },
+    const bubble = el("section", { class: "bubble", role: "dialog", "aria-label": "Splain", hidden: "" },
       el("header", {}, say, el("span", { class: "tools" }, menuBtn, closeBtn)), menu, body);
     const stage = el("div", { class: "stage" }, shadow, spriteBtn);
     const wrap = el("div", { class: "buddy is-entering" }, stage);
-    root.append(wrap, bubble);
+    root.append(wrap, bubble, tip);
     document.documentElement.append(host);
 
     /* ---- position (draggable, remembered) ---- */
@@ -212,10 +239,25 @@
         }
       });
     }, { passive: true });
-    spriteBtn.addEventListener("pointerenter", () => { if (mood === "rest") setMood("idle"); });
+    let tipTimer = null;
+    let factIndex = Math.floor(Math.random() * LINES.facts.length);
+    spriteBtn.addEventListener("pointerenter", () => {
+      if (mood === "rest") setMood("idle");
+      clearTimeout(tipTimer);
+      tipTimer = setTimeout(() => {
+        if (!bubble.hidden || drag) return;
+        tip.textContent = LINES.facts[factIndex++ % LINES.facts.length];
+        tip.hidden = false;
+        const sr = spriteBtn.getBoundingClientRect();
+        tip.style.left = `${Math.min(Math.max(8, sr.right - 260), innerWidth - 268)}px`;
+        tip.style.bottom = `${innerHeight - sr.top + 6}px`;
+      }, 900);
+    });
+    spriteBtn.addEventListener("pointerleave", () => { clearTimeout(tipTimer); tip.hidden = true; });
 
     /* ---- bubble open/close ---- */
     function openBubble() {
+      tip.hidden = true;
       bubble.hidden = false;
       spriteBtn.setAttribute("aria-expanded", "true");
       place();
@@ -277,7 +319,7 @@
       pokes = pokes.filter((t) => now - t < 1500).concat(now);
       if (pokes.length >= 4 && mood !== "think") {
         pokes = [];
-        renderLines("Please stop poking me.", "I'm trying to look smart.");
+        renderLines(...LINES.pokes[Math.floor(Math.random() * LINES.pokes.length)]);
         openBubble(); speak(4);
         return;
       }
@@ -292,18 +334,19 @@
 
     function renderLines(...lines) {
       lastView = null;
+      say.textContent = "Hey.";
       body.replaceChildren(...lines.map((t) => el("p", { text: t })));
       place();
     }
 
     function greet() {
       const p = getProduct();
-      let line = "Before you buy this, want me to check the price and the reviews?";
+      let line = LINES.greet;
       if (p.price != null && p.original_price && p.original_price > p.price) {
         const off = Math.round((1 - p.price / p.original_price) * 100);
-        if (off >= 40) line = `${off}% off is a big discount. Want me to check it before you buy?`;
+        if (off >= 40) line = LINES.greetDiscount(off);
       } else if (p.rating >= 4.8 && p.review_count && p.review_count < 50) {
-        line = `A ${p.rating}★ rating from only ${p.review_count} reviews. Want me to check whether they're real?`;
+        line = LINES.greetFewReviews(p.rating, p.review_count);
       }
       const go = el("button", { class: "btn primary", type: "button", text: "Check it" });
       const later = el("button", { class: "btn", type: "button", text: "Not now" });
@@ -318,16 +361,16 @@
 
     function thinkingLines(p) {
       const lines = [];
-      lines.push(p.reviews && p.reviews.length ? `Reading ${p.reviews.length} review${p.reviews.length > 1 ? "s" : ""}…` : "Reading the listing…");
-      if (p.price != null && p.original_price) lines.push(`Comparing ${money(p.price, p.currency)} with ${money(p.original_price, p.currency)}…`);
-      else if (p.price != null) lines.push(`Checking whether ${money(p.price, p.currency)} is fair…`);
-      lines.push("Looking for copy-pasted praise…");
-      if (p.review_count) lines.push(`Weighing the rating against ${Number(p.review_count).toLocaleString()} reviews…`);
+      lines.push(p.reviews && p.reviews.length ? `Cross-referencing ${p.reviews.length} review${p.reviews.length > 1 ? "s" : ""}…` : "Reading the small print…");
+      if (p.price != null && p.original_price) lines.push(`Calculating the real discount on ${money(p.price, p.currency)}, to the cent…`);
+      else if (p.price != null) lines.push(`Checking whether ${money(p.price, p.currency)} is actually fair…`);
+      lines.push("Checking for copy-pasted praise…");
+      if (p.review_count) lines.push(`Running the numbers on ${Number(p.review_count).toLocaleString()} ratings…`);
       return lines;
     }
 
     function thinking(lines) {
-      say.textContent = "Hmm, let me see…";
+      say.textContent = LINES.thinkingSay;
       const line = el("p", { class: "lead", text: lines[0] });
       const bar = el("div", { class: "bar", "aria-hidden": "true" },
         Array.from({ length: 12 }, (_, i) => { const b = el("i"); b.style.animationDelay = `${i * 110}ms`; return b; }));
@@ -357,7 +400,7 @@
     }
 
     function source(res) {
-      if (res.cached) return "Saved answer, no new AI call";
+      if (res.cached) return "From my notes (saved answer, no new AI call)";
       const name = ENGINE[res.provider_used] || res.provider_used;
       if (res.simulated) return res.provider_used === "mock" ? "Answered by the offline rules engine" : `${name} has no key here; the offline rules engine answered`;
       return `Answered by ${name}`;
@@ -367,7 +410,7 @@
       const r = result;
       const p = getProduct();
       const tone = TONE[r.verdict] || "mid";
-      say.textContent = tone === "good" ? "Um, actually… good pick." : tone === "bad" ? "Um, actually… I wouldn't." : "Um, actually…";
+      say.textContent = LINES.verdictSay[tone];
       const meter = el("div", { class: "meter", role: "img", "aria-label": `Score ${r.score} out of 100` },
         Array.from({ length: 10 }, (_, i) => el("i", { class: i < Math.round(r.score / 10) ? "on" : null })));
       const quick = el("div", { class: "chips ask" }, QUICK.map(([label, q]) => {
@@ -387,6 +430,7 @@
           el("span", { class: "tag", text: DEAL_WORDS[r.deal_assessment] || r.deal_assessment }),
           el("span", { class: "tag", text: REVIEW_WORDS[r.fake_review_risk] || r.fake_review_risk })),
         el("p", { text: r.summary }),
+        r.nerd_note ? el("p", { class: "note", text: r.nerd_note }) : null,
         el("ul", {},
           (r.pros || []).slice(0, 2).map((t) => el("li", { class: "pro", text: t })),
           (r.cons || []).slice(0, 2).map((t) => el("li", { class: "con", text: t }))),
@@ -401,7 +445,7 @@
       return el("div", { class: "qa" },
         el("p", { class: "q", text: item.label }),
         item.reply == null
-          ? el("p", { class: "a pending", text: "Thinking…" })
+          ? el("p", { class: "a pending", text: LINES.pending })
           : el("p", { class: `a${item.error ? " err" : ""}`, text: item.reply }),
         item.meta ? el("p", { class: "foot", text: item.meta }) : null);
     }
@@ -423,7 +467,7 @@
         item.meta = source(res);
         speak(5);
       } catch (e) {
-        item.reply = "I couldn't get an answer just now. Try again in a moment.";
+        item.reply = LINES.askError;
         item.error = true;
         setMood("idle");
       }
@@ -432,11 +476,11 @@
     }
 
     function renderError() {
-      say.textContent = "Um, actually… I'm stuck.";
+      say.textContent = LINES.errorSay;
       const retry = el("button", { class: "btn primary", type: "button", text: "Try again" });
       retry.addEventListener("click", () => analyse());
       body.replaceChildren(
-        el("p", { class: "lead", text: "I can't reach the ShopSplain gateway." }),
+        el("p", { class: "lead", text: LINES.errorLead }),
         el("p", { text: "Start it with docker compose up -d (or uvicorn), or check its address in the extension's popup." }),
         el("div", { class: "row" }, retry));
       lastView = renderError;

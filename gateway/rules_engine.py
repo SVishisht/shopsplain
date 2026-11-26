@@ -103,7 +103,7 @@ def review_signals(product: Dict[str, Any]) -> Tuple[int, List[str]]:
         incentivised = sum(1 for b in bodies if any(p in b for p in INCENTIVE_PHRASES))
         if incentivised:
             points += 2
-            findings.append(f"{incentivised} review(s) mention getting the product free or discounted for a review")
+            findings.append(f"{incentivised} review{' mentions' if incentivised == 1 else 's mention'} getting the product free or discounted for a review")
 
         hype = sum(1 for b in bodies if any(p in b for p in HYPE_PHRASES))
         if hype >= 2 and hype / len(reviews) >= 0.4:
@@ -256,6 +256,7 @@ def analyze(product: Dict[str, Any]) -> Dict[str, Any]:
     summary = f"{lead} {reason}".strip()
 
     return {
+        "nerd_note": nerd_note(product, deal, fake_risk, findings, rating, count),
         "verdict": verdict,
         "score": score,
         "summary": summary,
@@ -269,10 +270,47 @@ def analyze(product: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def nerd_note(product: Dict[str, Any], deal: str, fake_risk: str, findings: List[str],
+              rating: Optional[float], count: int) -> str:
+    """One 'um, actually' line about the most interesting fact on the listing.
+
+    Every line is built from a fact the analysis actually found; nothing is invented.
+    """
+    price = _num(product.get("price"))
+    original = _num(product.get("original_price"))
+    joined = " ".join(findings)
+    if deal.startswith("Suspiciously") and price and original:
+        off = round((1 - price / original) * 100)
+        return (f"Um, actually, '{off}% off' only means something if anyone ever paid "
+                f"{_money(original, product.get('currency') or 'USD')}.")
+    if "free or discounted" in joined:
+        return "Um, actually, a review written in exchange for a free product is called an advertisement."
+    if "near-identical wording" in joined:
+        return "Um, actually, when several reviews open with the same words, that's not consensus, that's copy and paste."
+    if "only a few words long" in joined:
+        return "Um, actually, 'Love it!' is not a review. It's a mood."
+    if rating is not None and rating >= 4.8 and 0 < count < 50:
+        return f"Um, actually, {rating:.1f}★ from {count} reviews has a margin of error you could drive a truck through."
+    if deal == "Overpriced":
+        return "Um, actually, it costs more than its own list price. That's the opposite of a sale."
+    if fake_risk == "Low Risk" and rating is not None and rating >= 4.3 and count >= 1000:
+        return f"Um, actually, {rating:.1f}★ across {count:,} reviews is very hard to fake. I tried to find a catch."
+    if deal == "Great Deal" and price and original:
+        off = round((1 - price / original) * 100)
+        return f"Um, actually, that's {off}% off, which is a real discount, assuming the list price was ever real."
+    return "Um, actually, the 3-star reviews are usually the most honest ones. Read those first."
+
+
 def chat_reply(product: Optional[Dict[str, Any]], question: str) -> str:
+    """Offline chat answer in Splain's voice (see gateway/persona.py)."""
+    from gateway.persona import voice
+    return voice(_plain_chat_reply(product, question), seed=f"{(product or {}).get('title', '')}|{question}")
+
+
+def _plain_chat_reply(product: Optional[Dict[str, Any]], question: str) -> str:
     q = (question or "").lower()
     if not product:
-        return ("I can answer questions about the product you're viewing. Open a product page "
+        return ("I can only be pedantic about a product you're actually looking at. Open a product page "
                 "and ask me about its price, its reviews, or whether it's worth buying.")
 
     result = analyze(product)
@@ -281,10 +319,22 @@ def chat_reply(product: Optional[Dict[str, Any]], question: str) -> str:
     if any(w in q for w in ("price", "deal", "cheap", "expensive", "worth", "cost", "discount", "sale")):
         return f"{result['price_analysis']} Overall I'd rate {title} {result['score']}/100 ({result['verdict']})."
     if any(w in q for w in ("review", "fake", "trust", "real", "legit", "genuine", "rating")):
-        return f"Review check: {result['fake_review_risk']}. {result['fake_review_rationale']}"
+        lead = {
+            "Low Risk": "These reviews look genuine.",
+            "Moderate Risk": "Some of these reviews look off.",
+        }.get(result["fake_review_risk"], "These reviews look manufactured.")
+        # Two strongest signals, not the whole list: he is pedantic, not long-winded.
+        points, found = review_signals(product)
+        if found:
+            more = len(found) - 2
+            detail = "; ".join(found[:2]) + (f", plus {more} more sign{'s' if more > 1 else ''}" if more > 0 else "")
+            return f"{lead} {detail[0].upper()}{detail[1:]}."
+        return f"{lead} {result['fake_review_rationale']}"
     if any(w in q for w in ("alternative", "instead", "compare", "similar", "other option")):
-        return ("I'm running in offline mode, so I can't look up other products right now. "
+        return ("I'm offline right now, so I can't look up other products, and I refuse to guess. "
                 f"What I can say is that {title} scores {result['score']}/100: {result['summary']}")
-    if any(w in q for w in ("problem", "issue", "complain", "con", "downside", "bad")):
-        return "The main watch-outs: " + "; ".join(result["cons"]) + "."
-    return f"{result['summary']} Score: {result['score']}/100. Ask me about the price or the reviews for detail."
+    if any(w in q for w in ("problem", "issue", "complain", "con", "downside", "bad", "wrong", "break", "fail")):
+        cons = [c.rstrip(".") + "." for c in result["cons"]]
+        count = {1: "one thing", 2: "two things", 3: "three things"}.get(len(cons), f"{len(cons)} things")
+        return f"Watch out for {count}. " + " ".join(cons)
+    return f"{result['summary']} Score: {result['score']}/100. Ask me about the price or the reviews; I have notes."
