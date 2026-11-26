@@ -1,6 +1,6 @@
 import json
 import logging
-from typing import Dict, Any, List
+from typing import Any, Dict, List, Optional
 from gateway.schemas import (
     ProductData,
     ProductAnalysisResponse,
@@ -12,20 +12,43 @@ from gateway.schemas import (
 )
 from gateway.router import SelfHealingRouter
 from gateway import rules_engine
+from gateway.budget import AnswerCache, fingerprint
+from gateway.config import settings
+from gateway.metrics import CACHE_LOOKUPS_TOTAL
 from gateway.rules_engine import PRODUCT_MARKER
 
 logger = logging.getLogger("shopsplain.shopping_service")
 
 
 class ShoppingAssistantService:
-    def __init__(self, router: SelfHealingRouter):
+    def __init__(self, router: SelfHealingRouter, cache: Optional[AnswerCache] = None):
         self.router = router
+        self.cache = cache or AnswerCache(router.redis, settings.cache_ttl_seconds)
+
+    # Fields that describe this particular request rather than the answer.
+    _VOLATILE = ("latency_ms", "failover_occurred", "failover_history", "circuit_breaker_states", "cached")
+
+    def _product_key(self, product: Optional[ProductData]) -> Optional[Dict[str, Any]]:
+        if product is None:
+            return None
+        data = json.loads(self._product_json(product))
+        data.pop("url", None)  # the same product is reached through many URLs
+        return data
 
     async def analyze_product(self, product: ProductData) -> ProductAnalysisResponse:
         """
         Executes end-to-end shopping analysis: verdict, deal rating, fake review risk, alternatives.
         Uses self-healing gateway routing across LLM providers.
         """
+        cache_key = fingerprint("analysis", self._product_key(product))
+        cached = self.cache.get(cache_key)
+        CACHE_LOOKUPS_TOTAL.labels(route="product_analysis", result="hit" if cached else "miss").inc()
+        if cached:
+            return ProductAnalysisResponse(
+                **cached, cached=True, latency_ms=0.0, failover_occurred=False, failover_history=[],
+                circuit_breaker_states=self.router.breaker_states(),
+            )
+
         prompt = self._construct_analysis_prompt(product)
         messages = [
             {
@@ -59,7 +82,7 @@ class ShoppingAssistantService:
             parsed_data = rules_engine.analyze(json.loads(self._product_json(product)))
             gateway_result["simulated"] = True
 
-        return ProductAnalysisResponse(
+        response = ProductAnalysisResponse(
             verdict=self._map_verdict(parsed_data.get("verdict")),
             score=max(0, min(100, int(parsed_data.get("score", 50) or 50))),
             summary=parsed_data.get("summary", "Analysis completed."),
@@ -78,6 +101,10 @@ class ShoppingAssistantService:
             circuit_breaker_states=gateway_result.get("circuit_breaker_states", {}),
             simulated=gateway_result.get("simulated", False)
         )
+        # Only live LLM answers are worth caching: the rules engine is free and instant.
+        if not response.simulated:
+            self.cache.set(cache_key, response.model_dump(mode="json", exclude=set(self._VOLATILE)))
+        return response
 
     async def chat_about_product(
         self,
@@ -87,6 +114,15 @@ class ShoppingAssistantService:
         """
         Handles interactive conversational Q&A about a specific product.
         """
+        # Single-question chats (the quick-question buttons) are cacheable.
+        cache_key = None
+        if len(messages) == 1 and messages[0].role == "user":
+            cache_key = fingerprint("chat", self._product_key(product), messages[0].content)
+            cached = self.cache.get(cache_key)
+            CACHE_LOOKUPS_TOTAL.labels(route="chat", result="hit" if cached else "miss").inc()
+            if cached:
+                return ChatResponse(**cached, cached=True, latency_ms=0.0, failover_occurred=False, failover_history=[])
+
         sys_prompt = (
             "You are ShopSplain, a helpful shopping assistant. Answer in two or three plain "
             "sentences, be honest about weaknesses, and never invent specifications."
@@ -109,7 +145,7 @@ class ShoppingAssistantService:
             temperature=0.4
         )
 
-        return ChatResponse(
+        response = ChatResponse(
             reply=gateway_result["content"],
             provider_used=gateway_result["provider_used"],
             model_used=gateway_result.get("model_used", "unknown"),
@@ -118,6 +154,9 @@ class ShoppingAssistantService:
             failover_history=gateway_result["failover_history"],
             simulated=gateway_result.get("simulated", False)
         )
+        if cache_key and not response.simulated:
+            self.cache.set(cache_key, response.model_dump(mode="json", exclude=set(self._VOLATILE)))
+        return response
 
     def _construct_analysis_prompt(self, p: ProductData) -> str:
         reviews_snippet = "\n".join([

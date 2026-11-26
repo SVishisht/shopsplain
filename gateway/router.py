@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional
 
 import redis
 
+from gateway.budget import DailyQuota
 from gateway.chaos import chaos_engine
 from gateway.circuit_breaker import CircuitBreakerOpenException, RedisCircuitBreaker
 from gateway.config import settings
@@ -35,6 +36,7 @@ class SelfHealingRouter:
 
     def __init__(self, redis_client: Optional[redis.Redis] = None):
         self.redis = redis_client
+        self.quota = DailyQuota(redis_client, settings.daily_request_limits)
         self.circuit_breakers: Dict[str, RedisCircuitBreaker] = {}
         for chain in settings.routing_chains.values():
             for provider in chain:
@@ -81,6 +83,14 @@ class SelfHealingRouter:
                     record_failover_metric(provider, next_provider, reason="not_configured")
                     continue
 
+                live = ProviderAdapter.is_live(provider)
+                if live and not self.quota.has_room(provider):
+                    msg = (f"Provider '{provider}' reached its daily free-tier cap "
+                           f"({self.quota.limit(provider)} calls). Skipping until tomorrow (UTC).")
+                    failover_history.append(msg)
+                    record_failover_metric(provider, next_provider, reason="daily_limit")
+                    continue
+
                 cb = self.get_circuit_breaker(provider)
                 try:
                     cb.acquire()
@@ -100,6 +110,8 @@ class SelfHealingRouter:
                 start = time.perf_counter()
                 try:
                     await chaos_engine.evaluate_and_apply(provider)
+                    if live:
+                        self.quota.consume(provider)
                     result = await ProviderAdapter.call_provider(
                         provider=provider,
                         messages=messages,
@@ -153,6 +165,8 @@ class SelfHealingRouter:
         start = time.perf_counter()
         try:
             await chaos_engine.evaluate_and_apply(provider)
+            if ProviderAdapter.is_live(provider):
+                self.quota.consume(provider)
             ok = await ProviderAdapter.health_probe(provider)
         except Exception as e:
             logger.warning("Health probe for '%s' hit chaos fault: %s", provider, e)

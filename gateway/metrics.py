@@ -33,6 +33,12 @@ FAILOVER_EVENTS_TOTAL = Counter(
     ["from_provider", "to_provider", "reason"]
 )
 
+CACHE_LOOKUPS_TOTAL = Counter(
+    "answer_cache_lookups_total",
+    "Answer cache lookups by route and result (hit or miss)",
+    ["route", "result"]
+)
+
 ACTIVE_INFLIGHT_REQUESTS = Gauge(
     "active_inflight_requests",
     "Current active inflight requests being processed by gateway"

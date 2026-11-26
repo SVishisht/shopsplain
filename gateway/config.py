@@ -30,6 +30,14 @@ class GatewaySettings(BaseSettings):
     cb_half_open_max_calls: int = 1
     cb_canary_lease_seconds: float = 30.0
 
+    # Free-to-run guards (see gateway/budget.py).
+    # Identical verdicts and first questions are served from cache for this long.
+    cache_ttl_seconds: int = 86400
+    # Live LLM calls allowed per provider per UTC day before it is skipped until
+    # tomorrow. Set a little under each free tier. JSON in the environment, e.g.
+    # DAILY_REQUEST_LIMITS='{"gemini": 200, "groq": 900}'. 0 or missing = no cap.
+    daily_request_limits: Dict[str, int] = Field(default_factory=lambda: {"gemini": 200, "groq": 900})
+
     # Chaos endpoints let anyone who can reach the gateway break it on purpose.
     # Great for demos; switch off (ENABLE_CHAOS=false) anywhere real users depend on it.
     enable_chaos: bool = True

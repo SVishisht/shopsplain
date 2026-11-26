@@ -89,6 +89,7 @@ class ProductAnalysisResponse(BaseModel):
     failover_history: List[str] = Field(default_factory=list)
     circuit_breaker_states: Dict[str, str] = Field(default_factory=dict)
     simulated: bool = Field(False, description="True when the answer came from the offline rules engine, not a live LLM")
+    cached: bool = Field(False, description="True when the answer was served from the answer cache (no LLM call)")
 
 
 class ChatMessage(BaseModel):
@@ -110,6 +111,7 @@ class ChatResponse(BaseModel):
     failover_occurred: bool = False
     failover_history: List[str] = Field(default_factory=list)
     simulated: bool = Field(False, description="True when the answer came from the offline rules engine, not a live LLM")
+    cached: bool = Field(False, description="True when the answer was served from the answer cache (no LLM call)")
 
 
 class ChaosFaultConfig(BaseModel):
@@ -155,3 +157,4 @@ class GatewayStatusResponse(BaseModel):
     providers_live: Dict[str, bool] = Field(default_factory=dict, description="Whether each provider has an API key (live) or is simulated")
     providers_available: Dict[str, bool] = Field(default_factory=dict, description="Whether the router will use each provider; false means it is skipped (no key, simulation off)")
     redis_connected: bool = False
+    quota_today: Dict[str, Dict[str, Optional[int]]] = Field(default_factory=dict, description="Live LLM calls used today and the daily cap, per provider")

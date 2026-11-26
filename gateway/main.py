@@ -194,6 +194,7 @@ async def get_gateway_status():
         active_faults=chaos_engine.get_active_faults(),
         providers_live={name: ProviderAdapter.is_live(name) or name == "mock" for name in router.circuit_breakers},
         providers_available={name: ProviderAdapter.is_available(name) for name in router.circuit_breakers},
+        quota_today=router.quota.snapshot([n for n in router.circuit_breakers if ProviderAdapter.is_live(n)]),
         redis_connected=_redis_alive()
     )
 

@@ -55,6 +55,7 @@
     .stats dt { font-size: var(--t-xs); color: var(--fog); }
     .stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
     .fault { font-size: var(--t-sm); color: var(--fog); min-height: 1.5em; }
+    .quota { font-size: var(--t-sm); color: var(--ink); }
     .fault.on { color: var(--red); }
     .actions { display: grid; gap: 0.4rem; }
     .actions-row { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
@@ -322,6 +323,11 @@
         panel.querySelector('[data-k="fail"]').textContent = cb.state === "CLOSED" ? `${cb.failure_count} of ${cb.threshold}` : "Tripped";
         panel.querySelector('[data-k="pass"]').textContent = `${cb.success_count} of ${cb.success_threshold}`;
         panel.querySelector('[data-k="slot"]').textContent = `${cb.half_open_inflight} of ${cb.half_open_max_calls}`;
+        const q = status.quota_today && status.quota_today[p];
+        let quota = panel.querySelector(".quota");
+        if (!quota) { quota = el("div", { class: "quota" }); panel.querySelector(".fault").before(quota); }
+        quota.textContent = q ? (q.limit ? `Free calls today: ${q.used} of ${q.limit}` : `Calls today: ${q.used}`) : "";
+        quota.hidden = !q;
         const f = faults[p] || faults.all;
         const fault = panel.querySelector(".fault");
         fault.classList.toggle("on", Boolean(f));
