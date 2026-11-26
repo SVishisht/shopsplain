@@ -139,4 +139,6 @@ tests/                pytest suite
 - The rules engine can judge discounts only against the list price on the page; it has no price history, and it can't suggest alternatives offline.
 - The Redis client is synchronous. Short timeouts keep the event loop responsive, but a move to `redis.asyncio` would remove the blocking entirely.
 
-Fonts: Big Shoulders Display and Hanken Grotesk, both under the SIL Open Font License (`gateway/static/fonts/OFL-LICENSE.txt`).
+## Licence
+
+MIT, see [LICENSE](LICENSE). Fonts: Big Shoulders Display and Hanken Grotesk, both under the SIL Open Font License (`gateway/static/fonts/OFL-LICENSE.txt`).
