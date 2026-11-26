@@ -34,12 +34,21 @@
     }
   }
 
-  const post = (url, body) =>
-    fetchJSON(url, {
+  // Operator token for public deployments (ADMIN_TOKEN). Kept for this tab only.
+  const TOKEN_KEY = "shopsplain:adminToken";
+  const getToken = () => { try { return sessionStorage.getItem(TOKEN_KEY) || ""; } catch (_) { return ""; } };
+  const setToken = (t) => { try { t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY); } catch (_) {} };
+
+  const post = (url, body) => {
+    const headers = { "Content-Type": "application/json" };
+    const token = getToken();
+    if (token) headers["X-Admin-Token"] = token;
+    return fetchJSON(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+  };
 
   /* ------------------------------------------------------------------ live */
 
@@ -224,13 +233,25 @@
 
   /* ------------------------------------------------------------- connect */
 
-  async function connect() {
-    if (location.protocol === "file:") return createSimulation();
+  /* options.demo: the caller wants to break things (the landing page). If the live
+     gateway has chaos switched off (a public deployment), use the simulation so the
+     demo still works and nobody can break the real gateway. */
+  async function connect(options = {}) {
+    if (location.protocol === "file:") return Object.assign(createSimulation(), { reason: "offline" });
     try {
       const health = await fetchJSON("/health", {}, 2500);
-      if (health && health.status === "healthy") return live;
+      if (health && health.status === "healthy") {
+        if (options.demo && health.chaos_enabled === false) {
+          return Object.assign(createSimulation(), { reason: "public" });
+        }
+        return Object.assign(live, {
+          chaosEnabled: health.chaos_enabled !== false,
+          operatorLocked: Boolean(health.operator_locked),
+          isLocal: /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname),
+        });
+      }
     } catch (_) { /* fall through to simulation */ }
-    return createSimulation();
+    return Object.assign(createSimulation(), { reason: "offline" });
   }
 
   /* ------------------------------------------------------------- helpers */
@@ -257,5 +278,5 @@
     }
   }
 
-  window.ShopSplain = { connect, PROVIDERS, CHAINS, RULES, ENGINE_NAMES, describeEvent };
+  window.ShopSplain = { connect, PROVIDERS, CHAINS, RULES, ENGINE_NAMES, describeEvent, getToken, setToken };
 })();

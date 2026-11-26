@@ -65,6 +65,30 @@ ShopSplain is built to cost nothing with free API keys (Gemini via [Google AI St
 
 The dashboard shows each provider's free calls used today, and every answer says whether it came from an AI, the cache or the rules engine.
 
+## Put it online for free
+
+Running on your own machine is fine for development. To have the extension work anywhere, with nothing running locally, host the gateway on free plans:
+
+| Piece | Free option | Notes |
+| :--- | :--- | :--- |
+| Gateway | [Render](https://render.com) web service (`render.yaml`) | Redeploys on every push to `main`. Sleeps after 15 idle minutes; the `keep-awake` workflow pings it every 10. |
+| Redis | [Upstash](https://upstash.com) free database | 500K commands a month. Supports the Lua scripts and streams the breaker uses. |
+| AI | Gemini and Groq free keys | Daily caps and the answer cache keep usage inside the free tiers. |
+| Extension | GitHub release zip (`release-extension` workflow) | The Chrome Web Store needs a one-time developer fee; the zip doesn't. |
+
+1. **Redis:** create a free Upstash database and copy its `rediss://…` URL.
+2. **Gateway:** in Render, choose New > Blueprint and pick this repository. Paste the Redis URL and your Gemini and Groq keys when asked. Render generates `ADMIN_TOKEN` (find it under the service's Environment tab) and sets `ENABLE_CHAOS=false`.
+3. **Check it:** `BASE=https://<your-service>.onrender.com ./scripts/smoke_test.sh` (the chaos checks are skipped automatically when chaos is off).
+4. **Keep it awake:** add a repository variable `GATEWAY_URL` with the same address (Settings > Secrets and variables > Actions > Variables).
+5. **Extension:** in its popup's Gateway tab, set the address to your Render URL and allow the permission prompt.
+
+What changes on a public deployment:
+
+- **Nobody can break it.** With `ENABLE_CHAOS=false` the fault-injection endpoints are off, and the landing page's plugs run the same breaker rules as a simulation in the visitor's browser.
+- **Operator actions need the token.** Breaker resets and health probes need `X-Admin-Token`; the dashboard asks for it once per tab.
+- **Fair use.** Each client gets 30 analyses or questions per 10 minutes (`RATE_LIMIT_REQUESTS`), on top of the daily AI caps.
+- **Gentle on free Redis.** The status endpoint is cached for a few seconds, the dashboard polls every 5 seconds on a hosted gateway, and it pauses after 10 idle minutes.
+
 ## How the gateway stays up
 
 ```mermaid
@@ -127,12 +151,14 @@ All settings are environment variables or `.env` entries; see [`.env.example`](.
 | `CB_HALF_OPEN_MAX_CALLS` | 1 | Concurrent canary requests while recovering |
 | `CACHE_TTL_SECONDS` | `86400` | How long verdicts and first questions are served from cache. `0` turns caching off. |
 | `DAILY_REQUEST_LIMITS` | `{"gemini": 200, "groq": 900}` | Live AI calls per provider per UTC day before it's skipped until tomorrow |
-| `ENABLE_CHAOS` | `true` | Chaos endpoints have no auth: turn them off anywhere real users depend on the gateway |
+| `ADMIN_TOKEN` | empty | When set, operator actions need the `X-Admin-Token` header |
+| `RATE_LIMIT_REQUESTS` / `RATE_LIMIT_WINDOW_SECONDS` | 30 / 600 | Analyses and questions allowed per client per window (`0` turns it off) |
+| `ENABLE_CHAOS` | `true` | Turn off on any public deployment |
 
 ## Tests
 
 ```bash
-pytest -q                                            # 74 tests, no network or API keys needed
+pytest -q                                            # 77 tests, no network or API keys needed
 docker compose up -d --build && ./scripts/smoke_test.sh   # end-to-end check of the full stack
 ```
 

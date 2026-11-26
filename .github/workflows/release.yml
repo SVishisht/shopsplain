@@ -1,0 +1,26 @@
+# Push a tag like v1.2.0 and this attaches shopsplain-extension.zip to a GitHub
+# release, ready for "Load unpacked" or a Chrome Web Store upload.
+name: release-extension
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the extension parses
+        run: |
+          for f in extension/*.js; do node --check "$f"; done
+          python -c "import json; json.load(open('extension/manifest.json'))"
+      - name: Zip the extension
+        run: cd extension && zip -r ../shopsplain-extension.zip . -x '*.DS_Store'
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" shopsplain-extension.zip --title "ShopSplain $GITHUB_REF_NAME" --notes "Unzip and load the folder at chrome://extensions (Developer mode > Load unpacked)."

@@ -18,11 +18,13 @@ for page in / /dashboard /demo-store /static/shopsplain.css /docs; do
   curl -fsS -o /dev/null "$BASE$page" && pass "GET $page" || fail "GET $page"
 done
 
-post /api/chaos/clear >/dev/null; post /api/circuit-breaker/reset >/dev/null
+CHAOS=$(curl -fsS "$BASE/health" | json 'd.get("chaos_enabled", True)')
+if [ "$CHAOS" = "True" ]; then post /api/chaos/clear >/dev/null; post /api/circuit-breaker/reset >/dev/null; fi
 PRODUCT='{"title":"Smoke test kettle","price":30,"original_price":40,"rating":4.4,"review_count":900}'
 [ "$(post /api/analyze-product "$PRODUCT" | json 'd["verdict"] in ("Strong Buy","Consider","Caution","Do Not Buy")')" = "True" ] \
   && pass "analyze-product returns a verdict" || fail "analyze-product"
 
+if [ "$CHAOS" = "True" ]; then
 post /api/chaos/inject '{"provider":"openai","fault_type":"error","error_code":500}' >/dev/null
 for i in 1 2 3; do used=$(post /api/analyze-product "$PRODUCT" | json 'd["provider_used"]'); done
 [ "$used" != "openai" ] && pass "failover: answered by $used while openai fails" || fail "no failover"
@@ -39,8 +41,18 @@ state=$(post "/api/health-probe?provider=openai" | json 'd["state_after"]')
 [ "$(curl -fsS "$BASE/api/events?limit=3" | json '",".join(e["to_state"] for e in d)')" = "CLOSED,HALF_OPEN,OPEN" ] \
   && pass "event stream recorded OPEN -> HALF_OPEN -> CLOSED" || fail "event stream order unexpected"
 
-curl -fsS "$BASE/metrics" | grep -q 'circuit_breaker_transitions_total{from_state="CLOSED",provider="openai",to_state="OPEN"}' \
-  && pass "transition metric exported" || fail "metric missing"
+else
+  echo "  skip failover and healing checks (chaos is off on this gateway)"
+fi
+
+if [ "$CHAOS" = "True" ]; then
+  curl -fsS "$BASE/metrics" | grep -q 'circuit_breaker_transitions_total{from_state="CLOSED",provider="openai",to_state="OPEN"}' \
+    && pass "transition metric exported" || fail "metric missing"
+else
+  curl -fsS "$BASE/metrics" | grep -q 'circuit_breaker_state' && pass "metrics exported" || fail "metrics missing"
+  [ "$(curl -fsS "$BASE/api/providers/status" | json 'd["circuit_breakers"]["mock"]["storage"]')" = "redis" ] \
+    && pass "breaker state stored in Redis" || fail "breaker not using Redis (check REDIS_URL)"
+fi
 
 if curl -fsS "$PROM/-/ready" >/dev/null 2>&1; then
   for i in $(seq 1 15); do

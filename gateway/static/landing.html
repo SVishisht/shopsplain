@@ -452,10 +452,12 @@
     });
 
     /* ---------------- connect ---------------- */
-    const client = await SS.connect();
+    const client = await SS.connect({ demo: true });
     $("#mode-note").innerHTML = client.mode === "live"
       ? "<b>Live.</b> These plugs control the real gateway serving this page, so anyone else here sees them too."
-      : "<b>Preview.</b> No gateway is running at this address, so your browser is simulating one with the same rules.";
+      : client.reason === "public"
+        ? "<b>Simulated.</b> On this public site the plugs run in your browser with the same rules, so nobody can break the live gateway."
+        : "<b>Preview.</b> No gateway is running at this address, so your browser is simulating one with the same rules.";
 
     let status = null;
     let pulled = new Set();

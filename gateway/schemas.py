@@ -158,4 +158,6 @@ class GatewayStatusResponse(BaseModel):
     providers_live: Dict[str, bool] = Field(default_factory=dict, description="Whether each provider has an API key (live) or is simulated")
     providers_available: Dict[str, bool] = Field(default_factory=dict, description="Whether the router will use each provider; false means it is skipped (no key, simulation off)")
     redis_connected: bool = False
+    chaos_enabled: bool = True
+    operator_locked: bool = False
     quota_today: Dict[str, Dict[str, Optional[int]]] = Field(default_factory=dict, description="Live LLM calls used today and the daily cap, per provider")

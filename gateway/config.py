@@ -38,6 +38,15 @@ class GatewaySettings(BaseSettings):
     # DAILY_REQUEST_LIMITS='{"gemini": 200, "groq": 900}'. 0 or missing = no cap.
     daily_request_limits: Dict[str, int] = Field(default_factory=lambda: {"gemini": 200, "groq": 900})
 
+    # Public deployments: when ADMIN_TOKEN is set, operator actions (fault injection,
+    # breaker resets, health probes) need the header `X-Admin-Token: <token>`.
+    admin_token: str = ""
+    # Per-client limit on analysis/chat requests (0 = off), counted per IP per window.
+    rate_limit_requests: int = 30
+    rate_limit_window_seconds: int = 600
+    # Reuse the /api/providers/status response for this long (saves Redis commands).
+    status_cache_seconds: float = 2.0
+
     # Chaos endpoints let anyone who can reach the gateway break it on purpose.
     # Great for demos; switch off (ENABLE_CHAOS=false) anywhere real users depend on it.
     enable_chaos: bool = True

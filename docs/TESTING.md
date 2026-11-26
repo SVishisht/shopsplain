@@ -2,7 +2,7 @@
 
 | What | How | Where it runs |
 | :--- | :--- | :--- |
-| Unit and integration tests | `pytest -q` (74 tests, no network or keys) | Locally and in CI |
+| Unit and integration tests | `pytest -q` (77 tests, no network or keys) | Locally and in CI |
 | Full Docker stack | `docker compose up -d --build && ./scripts/smoke_test.sh` | Locally and in CI (`docker-compose` job) |
 | Breaker races | `tests/test_distributed_breaker.py`, including two tests that add 20 ms of Redis latency | Locally and in CI |
 | Extension on real shops | Manual checklist below | Your Chrome |

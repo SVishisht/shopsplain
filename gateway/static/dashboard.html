@@ -126,6 +126,13 @@
     .chain-steps .arrow { color: var(--fog); font-size: var(--t-xs); }
 
     .global { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .token { display: flex; align-items: center; gap: 0.5rem; font-size: var(--t-sm); color: var(--fog); }
+    .token[hidden] { display: none; }
+    .token input { font: inherit; background: var(--indigo-deep); color: var(--ink); border: 0; border-radius: 8px;
+      padding: 0.35rem 0.6rem; box-shadow: inset 0 0 0 1.5px var(--indigo-line); width: 12rem; }
+    body.is-locked .actions-row:last-child, body.is-locked .global, body.is-locked #send { display: none; }
+    body.no-chaos .actions-row:first-child, body.no-chaos #clear-all { display: none; }
+    .paused { cursor: pointer; text-decoration: underline; }
 
     footer { padding-block: 3rem; color: var(--fog); font-size: var(--t-sm); }
 
@@ -153,6 +160,11 @@
         <h1>Operator console</h1>
         <span class="conn" id="conn" data-state="HALF_OPEN">Connecting</span>
       </div>
+      <form class="token" id="token-form" hidden>
+        <label for="token-input">Operator token</label>
+        <input id="token-input" type="password" autocomplete="off" spellcheck="false">
+        <button class="btn btn-quiet btn-small" type="submit" id="token-btn">Unlock</button>
+      </form>
       <nav aria-label="Main">
         <a href="/">Home</a>
         <a href="/demo-store">Demo store</a>
@@ -238,6 +250,24 @@
 
     const client = await SS.connect();
 
+    /* Public deployments: break buttons hide when chaos is off, and operator actions
+       wait for the token. */
+    function applyLocks() {
+      document.body.classList.toggle("no-chaos", client.mode === "live" && client.chaosEnabled === false);
+      const locked = client.mode === "live" && client.operatorLocked && !SS.getToken();
+      document.body.classList.toggle("is-locked", locked);
+      $("#token-form").hidden = !(client.mode === "live" && client.operatorLocked);
+      $("#token-btn").textContent = SS.getToken() ? "Lock" : "Unlock";
+      $("#token-input").hidden = Boolean(SS.getToken());
+    }
+    $("#token-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (SS.getToken()) SS.setToken(""); else SS.setToken($("#token-input").value.trim());
+      $("#token-input").value = "";
+      applyLocks();
+    });
+    applyLocks();
+
     /* engine panels */
     const panels = {};
     const RING = 2 * Math.PI * 26;
@@ -268,7 +298,11 @@
       const act = (row, cls, label, fn, title) => {
         const b = el("button", { class: `mini ${cls}`, type: "button", text: label, title });
         b.addEventListener("click", async () => {
-          try { await fn(); } catch (e) { narrate("Action failed", e.message, "OPEN"); }
+          try { await fn(); }
+          catch (e) {
+            if (e.status === 401) { SS.setToken(""); applyLocks(); }
+            narrate("Action failed", e.status === 401 ? "That needs the operator token. Enter it at the top." : e.message, "OPEN");
+          }
           tick();
         });
         row.append(b);
@@ -462,10 +496,31 @@
     $("#clear-all").addEventListener("click", async () => { await client.clearFault(); narrate("All faults cleared", "Engines recover once their fuses cool down and pass their tests.", "HALF_OPEN"); tick(); });
     $("#reset-all").addEventListener("click", async () => { await client.reset(); narrate("All fuses reset", "Every engine is back in rotation.", "CLOSED"); tick(); });
 
-    await tick();
-    let timer = setInterval(tick, 1000);
+    /* Poll every second locally; every 5 s on a hosted gateway (free Redis plans count
+       commands). Pause after 10 minutes without any interaction. */
+    const every = client.mode === "live" && !client.isLocal ? 5000 : 1000;
+    let lastActive = Date.now();
+    ["pointerdown", "keydown", "scroll"].forEach((ev) => addEventListener(ev, () => {
+      lastActive = Date.now();
+      if (paused) resume();
+    }, { passive: true }));
+    let paused = false;
+    let timer = null;
+    function loop() {
+      if (Date.now() - lastActive > 10 * 60 * 1000) {
+        paused = true;
+        $("#conn").innerHTML = "";
+        $("#conn").append(Object.assign(document.createElement("span"), { className: "paused", textContent: "Paused while idle. Click to resume." }));
+        return;
+      }
+      tick();
+      timer = setTimeout(loop, every);
+    }
+    function resume() { paused = false; clearTimeout(timer); loop(); }
+    loop();
     document.addEventListener("visibilitychange", () => {
-      clearInterval(timer); if (document.visibilityState === "visible") { tick(); timer = setInterval(tick, 1000); }
+      clearTimeout(timer);
+      if (document.visibilityState === "visible") { lastActive = Date.now(); paused = false; loop(); }
     });
   })();
   </script>

@@ -215,3 +215,36 @@ def test_chaos_can_be_disabled(client, monkeypatch):
     res = client.post("/api/chaos/inject", json={"provider": "openai", "fault_type": "error"})
     assert res.status_code == 403
     assert client.get("/api/chaos/status").status_code == 200  # read-only status stays available
+
+
+def test_operator_token_guards_actions(client, monkeypatch):
+    from gateway.config import settings
+    monkeypatch.setattr(settings, "admin_token", "s3cret")
+    assert client.post("/api/circuit-breaker/reset").status_code == 401
+    assert client.post("/api/health-probe?provider=mock").status_code == 401
+    assert client.post("/api/chaos/inject", json={"provider": "openai", "fault_type": "error"}).status_code == 401
+    ok = client.post("/api/circuit-breaker/reset", headers={"X-Admin-Token": "s3cret"})
+    assert ok.status_code == 200
+    health = client.get("/health").json()
+    assert health["operator_locked"] is True and health["chaos_enabled"] is True
+
+
+def test_rate_limit_per_client(client, monkeypatch):
+    from gateway.config import settings
+    monkeypatch.setattr(settings, "rate_limit_requests", 2)
+    body = {"messages": [{"role": "user", "content": "hi"}]}
+    hdr = {"X-Forwarded-For": "203.0.113.9"}
+    assert client.post("/api/chat", json=body, headers=hdr).status_code == 200
+    assert client.post("/api/chat", json=body, headers=hdr).status_code == 200
+    blocked = client.post("/api/chat", json=body, headers=hdr)
+    assert blocked.status_code == 429 and int(blocked.headers["Retry-After"]) > 0
+    # a different client is unaffected
+    assert client.post("/api/chat", json=body, headers={"X-Forwarded-For": "198.51.100.4"}).status_code == 200
+
+
+def test_status_is_briefly_cached_but_actions_refresh_it(client):
+    first = client.get("/api/providers/status").json()
+    client.post("/api/chaos/inject", json={"provider": "gemini", "fault_type": "force_open"})
+    after = client.get("/api/providers/status").json()
+    assert first["circuit_breakers"]["gemini"]["state"] == "CLOSED"
+    assert after["circuit_breakers"]["gemini"]["state"] == "OPEN"

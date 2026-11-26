@@ -1,0 +1,29 @@
+# Render Blueprint: free hosting for the ShopSplain gateway.
+# Render dashboard > New > Blueprint > pick this repo. Fill in the values marked
+# sync: false when asked. Redis comes from Upstash's free plan (see README).
+services:
+  - type: web
+    name: shopsplain
+    runtime: docker
+    plan: free
+    autoDeploy: true            # every push to main redeploys
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: REDIS_URL          # rediss://default:<password>@<host>:6379 from Upstash
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: ADMIN_TOKEN        # unlocks the dashboard's operator buttons
+        generateValue: true
+      - key: ENABLE_CHAOS       # nobody can break a public gateway
+        value: "false"
+      - key: REDIS_SOCKET_TIMEOUT
+        value: "2.0"            # a hosted Redis is further away than a local one
+      - key: STATUS_CACHE_SECONDS
+        value: "4"
+      - key: RATE_LIMIT_REQUESTS
+        value: "30"

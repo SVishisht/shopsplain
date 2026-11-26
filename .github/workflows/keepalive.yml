@@ -1,0 +1,18 @@
+# Free hosts put an idle server to sleep (Render: after 15 minutes), and the first
+# request then waits about a minute. This pings /health every 10 minutes.
+# Set the repository variable GATEWAY_URL (Settings > Secrets and variables >
+# Actions > Variables) to your deployment, e.g. https://shopsplain.onrender.com
+name: keep-awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    if: ${{ vars.GATEWAY_URL != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping the gateway
+        run: curl -fsS --retry 3 --retry-delay 20 --max-time 90 "${{ vars.GATEWAY_URL }}/health"

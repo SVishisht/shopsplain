@@ -4,7 +4,10 @@ from pathlib import Path
 from typing import List, Optional
 
 import redis
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+import hmac
+import time as _time
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -118,13 +121,64 @@ def _redis_alive() -> bool:
         return False
 
 
+def require_operator(x_admin_token: Optional[str] = Header(None)):
+    """Operator actions are open locally; on a public deployment set ADMIN_TOKEN."""
+    if settings.admin_token and not hmac.compare_digest(x_admin_token or "", settings.admin_token):
+        raise HTTPException(status_code=401, detail="This action needs the operator token (X-Admin-Token header)")
+    forget_status()
+
+
+_rate_local: dict = {}
+_status_cache = None
+
+
+def forget_status():
+    global _status_cache
+    _status_cache = None
+
+
+def client_ip(request: Request) -> str:
+    # Behind a host's proxy (Render, Fly, ...) the client is the first X-Forwarded-For entry.
+    fwd = request.headers.get("x-forwarded-for", "")
+    return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "unknown")
+
+
+def rate_limit(request: Request):
+    """Per-IP limit on the endpoints that can reach a paid-or-capped AI provider."""
+    limit, window = settings.rate_limit_requests, settings.rate_limit_window_seconds
+    if limit <= 0:
+        return
+    bucket = int(_time.time() // window)
+    key = f"rl:{client_ip(request)}:{bucket}"
+    count = None
+    if redis_client is not None:
+        try:
+            pipe = redis_client.pipeline()
+            pipe.incr(key)
+            pipe.expire(key, window)
+            count = int(pipe.execute()[0])
+        except Exception:
+            count = None
+    if count is None:
+        _rate_local[key] = _rate_local.get(key, 0) + 1
+        count = _rate_local[key]
+        if len(_rate_local) > 5000:
+            _rate_local.clear()
+    if count > limit:
+        retry = int(window - (_time.time() % window)) + 1
+        raise HTTPException(status_code=429, detail="Too many requests from this address. Try again later.",
+                            headers={"Retry-After": str(retry)})
+
+
 @app.get("/health")
 async def health_check():
     return {
         "status": "healthy",
         "service": "ShopSplain Gateway",
         "version": VERSION,
-        "redis_connected": _redis_alive()
+        "redis_connected": _redis_alive(),
+        "chaos_enabled": settings.enable_chaos,
+        "operator_locked": bool(settings.admin_token),
     }
 
 
@@ -134,7 +188,7 @@ def prometheus_metrics():
     return Response(content=get_latest_metrics(), media_type=CONTENT_TYPE_LATEST)
 
 
-@app.post("/api/analyze-product", response_model=ProductAnalysisResponse)
+@app.post("/api/analyze-product", response_model=ProductAnalysisResponse, dependencies=[Depends(rate_limit)])
 async def analyze_product(product: ProductData):
     """
     Main Shopping Assistant endpoint:
@@ -152,7 +206,7 @@ async def analyze_product(product: ProductData):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/api/chat", response_model=ChatResponse)
+@app.post("/api/chat", response_model=ChatResponse, dependencies=[Depends(rate_limit)])
 async def chat_endpoint(request: ChatRequest):
     """
     Interactive shopping assistant conversation endpoint.
@@ -182,11 +236,18 @@ async def get_gateway_status():
     if not router:
         raise HTTPException(status_code=503, detail="Gateway not ready")
 
+    # Dashboards poll this. Each build costs about ten Redis commands, so on a
+    # free Redis plan reuse one for STATUS_CACHE_SECONDS. Operator actions clear it.
+    global _status_cache
+    now = _time.monotonic()
+    if _status_cache and _status_cache[0] is router and now - _status_cache[1] < settings.status_cache_seconds:
+        return _status_cache[2]
+
     cb_statuses = {
         name: cb.get_status()
         for name, cb in router.circuit_breakers.items()
     }
-    return GatewayStatusResponse(
+    status = GatewayStatusResponse(
         gateway_version=VERSION,
         circuit_breakers=cb_statuses,
         active_routing_rules=settings.routing_chains,
@@ -195,8 +256,12 @@ async def get_gateway_status():
         providers_live={name: ProviderAdapter.is_live(name) or name == "mock" for name in router.circuit_breakers},
         providers_available={name: ProviderAdapter.is_available(name) for name in router.circuit_breakers},
         quota_today=router.quota.snapshot([n for n in router.circuit_breakers if ProviderAdapter.is_live(n)]),
+        chaos_enabled=settings.enable_chaos,
+        operator_locked=bool(settings.admin_token),
         redis_connected=_redis_alive()
     )
+    _status_cache = (router, now, status)
+    return status
 
 
 @app.get("/api/events", response_model=List[BreakerEvent])
@@ -205,7 +270,7 @@ async def get_breaker_events(limit: int = Query(30, ge=1, le=200)):
     return recent_events(redis_client, limit=limit)
 
 
-@app.post("/api/circuit-breaker/reset")
+@app.post("/api/circuit-breaker/reset", dependencies=[Depends(require_operator)])
 async def reset_circuit_breaker(provider: Optional[str] = Query(None, description="Specific provider or all")):
     """
     Manually resets circuit breaker state to CLOSED.
@@ -229,7 +294,7 @@ def _require_chaos():
         raise HTTPException(status_code=403, detail="Chaos testing is disabled on this gateway (ENABLE_CHAOS=false)")
 
 
-@app.post("/api/chaos/inject", dependencies=[Depends(_require_chaos)])
+@app.post("/api/chaos/inject", dependencies=[Depends(_require_chaos), Depends(require_operator)])
 async def inject_chaos(config: ChaosFaultConfig):
     """
     Inject synthetic chaos fault (latency, 500 error, 429 rate limit, timeout, force open)
@@ -251,7 +316,7 @@ async def get_chaos_status():
     return {"active_faults": chaos_engine.get_active_faults()}
 
 
-@app.post("/api/chaos/clear", dependencies=[Depends(_require_chaos)])
+@app.post("/api/chaos/clear", dependencies=[Depends(_require_chaos), Depends(require_operator)])
 async def clear_chaos(provider: Optional[str] = Query(None, description="Clear only this provider's fault")):
     """Clears active chaos faults: one provider's, or all of them."""
     chaos_engine.clear_faults(provider)
@@ -260,7 +325,7 @@ async def clear_chaos(provider: Optional[str] = Query(None, description="Clear o
     return {"message": "All chaos faults cleared successfully"}
 
 
-@app.post("/api/health-probe")
+@app.post("/api/health-probe", dependencies=[Depends(require_operator)])
 async def trigger_health_probe(provider: str = Query(..., description="Provider to probe")):
     """
     Triggers an active health-probe recovery check for a provider.
