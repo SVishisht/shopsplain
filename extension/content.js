@@ -213,61 +213,15 @@
     return { val: isNaN(val) ? null : val, currency };
   }
 
-  /* ------------------------------------------------------------------ UI
-   * The tag and drawer live in a shadow root so the shop's CSS can't restyle
-   * them and ours can't leak into the shop. All gateway text is inserted with
-   * textContent: model output and review text are untrusted. */
-
-  const DEAL_WORDS = {
-    "Great Deal": "Real discount", "Fair Price": "Fair price", "Overpriced": "Above list price",
-    "Suspiciously Cheap / Potential Counterfeit": "Too cheap to trust"
-  };
-  const REVIEW_WORDS = {
-    "Low Risk": "Reviews look genuine", "Moderate Risk": "Some reviews look off",
-    "High Risk - Suspicious Patterns": "Reviews likely manufactured"
-  };
-  const TONE = { "Strong Buy": "good", "Consider": "mid", "Caution": "mid", "Do Not Buy": "bad" };
-  const ENGINE = { openai: "OpenAI", anthropic: "Anthropic", gemini: "Gemini", groq: "Groq", mock: "Offline rules" };
-
-  function el(tag, attrs, ...kids) {
-    const n = document.createElement(tag);
-    Object.entries(attrs || {}).forEach(([k, v]) => {
-      if (k === "class") n.className = v; else if (k === "text") n.textContent = v; else n.setAttribute(k, v);
-    });
-    kids.flat().forEach((k) => k != null && n.append(k));
-    return n;
-  }
+  /* ------------------------------------------------------------------ assistant
+   * The pixel assistant lives in buddy.js. This part decides whether to show it
+   * and connects it to the gateway through the service worker. */
 
   function looksLikeProductPage(data) {
     const hasJsonLd = [...document.querySelectorAll('script[type="application/ld+json"]')]
       .some((s) => { try { return !!findProductInJsonLd(JSON.parse(s.textContent)); } catch (e) { return false; } });
     const ogProduct = /product/i.test(document.querySelector('meta[property="og:type"]')?.content || "");
     return Boolean(data.title) && (hasJsonLd || ogProduct || (data.price != null && data.title.length >= 5));
-  }
-
-  let shadow = null;
-  function mount() {
-    if (shadow) return shadow;
-    const host = el("div", { id: "shopsplain-root" });
-    host.style.cssText = "all: initial; position: fixed; z-index: 2147483646; right: 0; bottom: 0;";
-    shadow = host.attachShadow({ mode: "open" });
-    shadow.append(el("link", { rel: "stylesheet", href: chrome.runtime.getURL("drawer.css") }));
-    document.documentElement.append(host);
-    return shadow;
-  }
-
-  function injectShopSplainBadge() {
-    const data = extractProductData();
-    if (!looksLikeProductPage(data)) return;
-    const root = mount();
-    if (root.getElementById("tag")) return;
-
-    chrome.runtime.sendMessage({ type: "SHOPSPLAIN_PRODUCT_EXTRACTED", payload: data });
-
-    const tag = el("button", { id: "tag", type: "button", "aria-label": "ShopSplain: should you buy this?" },
-      el("span", { class: "hole", "aria-hidden": "true" }), el("span", { text: "Should I buy it?" }));
-    tag.addEventListener("click", () => toggleDrawer(extractProductData()));
-    root.append(tag);
   }
 
   function gateway(path, body) {
@@ -280,45 +234,43 @@
     });
   }
 
-  async function toggleDrawer(productData) {
-    const root = mount();
-    const existing = root.getElementById("drawer");
-    if (existing) { existing.remove(); return; }
+  let buddy = null;
+  async function startAssistant() {
+    const data = extractProductData();
+    if (!looksLikeProductPage(data) || buddy || !window.ShopSplainBuddy) return;
+    chrome.runtime.sendMessage({ type: "SHOPSPLAIN_PRODUCT_EXTRACTED", payload: data });
 
-    const body = el("div", { class: "body", "aria-live": "polite" }, el("p", { class: "wait", text: "Reading the page…" }));
-    const close = el("button", { class: "close", type: "button", "aria-label": "Close", text: "×" });
-    const drawer = el("section", { id: "drawer", role: "dialog", "aria-label": "ShopSplain verdict" },
-      el("header", {}, el("span", { class: "brand", text: "ShopSplain" }), close), body);
-    close.addEventListener("click", () => drawer.remove());
-    root.append(drawer);
-    close.focus();
+    const { buddyEnabled = true, buddySound = false, buddyPos = null, hiddenSites = [] } =
+      await chrome.storage.sync.get(["buddyEnabled", "buddySound", "buddyPos", "hiddenSites"]);
+    if (!buddyEnabled || hiddenSites.includes(location.hostname)) return;
 
-    try {
-      const r = await gateway("/api/analyze-product", productData);
-      const route = (r.failover_history || []).length
-        ? `${ENGINE[r.provider_used] || r.provider_used} answered after ${r.failover_history.length} engine(s) failed or rested.`
-        : `Answered by ${ENGINE[r.provider_used] || r.provider_used}.`;
-      body.replaceChildren(
-        el("p", { class: "title", text: productData.title }),
-        el("div", { class: "verdict", "data-tone": TONE[r.verdict] || "mid", text: r.verdict }),
-        el("div", { class: "score" }, el("b", { text: String(r.score) }), "/100"),
-        el("div", { class: "chips" },
-          el("span", { text: DEAL_WORDS[r.deal_assessment] || r.deal_assessment }),
-          el("span", { text: REVIEW_WORDS[r.fake_review_risk] || r.fake_review_risk })),
-        el("p", { text: r.summary }),
-        el("ul", {},
-          (r.pros || []).slice(0, 3).map((t) => el("li", { class: "pro", text: t })),
-          (r.cons || []).slice(0, 2).map((t) => el("li", { class: "con", text: t }))),
-        el("p", { class: "route", text: route }),
-        r.simulated ? el("p", { class: "route sim", text: "No API key for that engine, so the offline rules engine answered." }) : null
-      );
-    } catch (e) {
-      body.replaceChildren(
-        el("p", { class: "err", text: "Couldn't reach the ShopSplain gateway." }),
-        el("p", { class: "route", text: "Start it with: docker compose up -d (or uvicorn gateway.main:app). You can change its address in the extension popup." })
-      );
-    }
+    // Greet once per page per tab session; after that he waits quietly to be clicked.
+    const seenKey = `shopsplain:greeted:${location.pathname}`;
+    let quiet = false;
+    try { quiet = sessionStorage.getItem(seenKey) === "1"; sessionStorage.setItem(seenKey, "1"); } catch (e) { /* storage blocked */ }
+
+    buddy = window.ShopSplainBuddy.mount({
+      getProduct: extractProductData,
+      ask: gateway,
+      settings: { sound: buddySound, pos: buddyPos, quiet },
+      saveSettings: (patch) => {
+        const map = { sound: "buddySound", pos: "buddyPos" };
+        const out = {};
+        Object.entries(patch).forEach(([k, v]) => { out[map[k] || k] = v; });
+        chrome.storage.sync.set(out);
+      },
+      hideOnSite: async (host) => {
+        const { hiddenSites: list = [] } = await chrome.storage.sync.get("hiddenSites");
+        if (!list.includes(host)) chrome.storage.sync.set({ hiddenSites: list.concat(host) });
+      },
+    });
   }
+
+  // Turning the assistant off in the popup removes it from open tabs straight away.
+  chrome.storage.onChanged.addListener((changes) => {
+    if (changes.buddyEnabled && changes.buddyEnabled.newValue === false && buddy) { buddy.remove(); buddy = null; }
+    if (changes.buddyEnabled && changes.buddyEnabled.newValue === true && !buddy) startAssistant();
+  });
 
   // Popup asks the page for its product data
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -329,8 +281,8 @@
   });
 
   if (document.readyState === "complete" || document.readyState === "interactive") {
-    setTimeout(injectShopSplainBadge, 800);
+    setTimeout(startAssistant, 800);
   } else {
-    window.addEventListener("DOMContentLoaded", () => setTimeout(injectShopSplainBadge, 800));
+    window.addEventListener("DOMContentLoaded", () => setTimeout(startAssistant, 800));
   }
 })();

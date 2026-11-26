@@ -10,7 +10,7 @@
     <!-- Header -->
     <header class="app-header">
       <div class="brand">
-        <span class="brand-icon" aria-hidden="true"></span>
+        <img class="brand-face" src="icons/icon48.png" alt="" width="28" height="28">
         <div class="brand-text">
           <h1>ShopSplain</h1>
           <span class="brand-tag">Should you buy it?</span>
@@ -192,6 +192,12 @@
             </div>
             <a id="open-dashboard" href="http://localhost:8000/dashboard" target="_blank" rel="noopener">Open the full dashboard</a>
           </form>
+          <fieldset class="assistant-settings">
+            <legend>On shop pages</legend>
+            <label class="toggle"><input type="checkbox" id="buddy-enabled" checked> Show the assistant on product pages</label>
+            <label class="toggle"><input type="checkbox" id="buddy-sound"> Play sound effects</label>
+            <button type="button" id="buddy-unhide" class="c-btn btn-slate" hidden>Show it again on hidden sites</button>
+          </fieldset>
         </div>
 
         <!-- Circuit Breakers Grid -->

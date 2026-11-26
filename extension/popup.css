@@ -842,3 +842,11 @@ body {
 .gateway-form a { color: var(--text-primary); }
 :focus-visible { outline: 2px solid #ffc145; outline-offset: 2px; }
 #btn-analyze, .send-btn { color: #1b1640; }
+
+.assistant-settings { margin: 14px 0 0; padding: 10px 0 0; border: 0; border-top: 1px solid var(--border-subtle); display: grid; gap: 8px; font-size: 12px; }
+.assistant-settings legend { color: var(--text-secondary); padding: 0; margin-bottom: 4px; }
+.toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text-primary); }
+.toggle input { accent-color: #7be0c3; width: 15px; height: 15px; }
+#buddy-unhide { justify-self: start; }
+
+.brand-face { image-rendering: pixelated; width: 28px; height: 28px; }

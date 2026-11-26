@@ -1,0 +1,171 @@
+/* ShopSplain in-page assistant (inside a shadow root).
+   The mascot is playful pixel art; the bubble stays plain and readable. */
+:host { all: initial; }
+* { box-sizing: border-box; }
+
+.buddy, .bubble {
+  font: 400 14px/1.5 "SS Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #1b1640;
+  -webkit-font-smoothing: antialiased;
+}
+.buddy { position: fixed; right: 20px; bottom: 16px; }
+
+/* ---------- the mascot ---------- */
+.stage { position: relative; width: 132px; height: 102px; }
+.sprite {
+  all: unset;
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+  border-radius: 8px;
+}
+.sprite:focus-visible { outline: 3px solid #ffc145; outline-offset: 2px; }
+.is-dragging .sprite { cursor: grabbing; }
+.sprite svg {
+  width: 132px;
+  height: 102px;
+  display: block;
+  image-rendering: pixelated;
+  filter: drop-shadow(3px 3px 0 rgba(27, 22, 64, 0.22));
+}
+.sprite svg g { display: none; }
+.sprite svg[data-frame="idle"] g[data-f="idle"],
+.sprite svg[data-frame="blink"] g[data-f="blink"],
+.sprite svg[data-frame="rest_blink"] g[data-f="rest_blink"],
+.sprite svg[data-frame="look_left"] g[data-f="look_left"],
+.sprite svg[data-frame="look_right"] g[data-f="look_right"],
+.sprite svg[data-frame="think_a"] g[data-f="think_a"],
+.sprite svg[data-frame="think_b"] g[data-f="think_b"],
+.sprite svg[data-frame="talk"] g[data-f="talk"],
+.sprite svg[data-frame="rest"] g[data-f="rest"] { display: inline; }
+
+/* A pixel shadow on the "floor" that squashes as he bobs */
+.floor {
+  position: absolute;
+  left: 40px; right: 10px; bottom: -4px;
+  height: 6px;
+  background: rgba(27, 22, 64, 0.18);
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, calc(100% - 6px) 2px, 100% 2px, 100% 4px,
+    calc(100% - 6px) 4px, calc(100% - 6px) 100%, 6px 100%, 6px 4px, 0 4px, 0 2px, 6px 2px);
+}
+
+/* Idle bob in whole pixels (3px = one sprite pixel) */
+[data-mood="idle"] .sprite svg, [data-mood="rest"] .sprite svg { animation: bob 2.4s steps(1) infinite; }
+[data-mood="think"] .sprite svg { animation: bob 0.46s steps(1) infinite; }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+
+/* Entrance: rise from below the window in pixel steps */
+.is-entering .stage { transform: translateY(140px); }
+.stage { transition: transform 420ms steps(7); }
+
+/* ---------- speech bubble ---------- */
+.bubble {
+  position: fixed;
+  width: min(340px, calc(100vw - 16px));
+  max-height: 560px;
+  display: flex;
+  flex-direction: column;
+  background: #f6f5f0;
+  border: 2px solid #1b1640;
+  /* stepped corners read as pixel art without changing the content */
+  clip-path: polygon(0 6px, 2px 6px, 2px 2px, 6px 2px, 6px 0, calc(100% - 6px) 0, calc(100% - 6px) 2px,
+    calc(100% - 2px) 2px, calc(100% - 2px) 6px, 100% 6px, 100% calc(100% - 6px), calc(100% - 2px) calc(100% - 6px),
+    calc(100% - 2px) calc(100% - 2px), calc(100% - 6px) calc(100% - 2px), calc(100% - 6px) 100%, 6px 100%,
+    6px calc(100% - 2px), 2px calc(100% - 2px), 2px calc(100% - 6px), 0 calc(100% - 6px));
+  filter: drop-shadow(4px 4px 0 rgba(27, 22, 64, 0.28));
+  animation: pop 260ms steps(4);
+}
+.bubble[hidden] { display: none; }
+@keyframes pop { from { transform: scale(0.85); opacity: 0; } to { transform: none; opacity: 1; } }
+
+header {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 10px 8px 16px;
+  border-bottom: 2px dashed #c9c6d6;
+}
+.say { font: 600 15px/1.2 "SS Pixelify", "Courier New", monospace; letter-spacing: 0.02em; }
+.tools { display: flex; gap: 2px; }
+.icon {
+  all: unset; cursor: pointer; width: 28px; height: 28px; display: grid; place-items: center;
+  font-size: 18px; line-height: 1; color: #1b1640; border-radius: 4px;
+}
+.icon:hover { background: #e7e5dc; }
+.icon:focus-visible { outline: 2px solid #1b1640; }
+
+.menu {
+  position: absolute; top: 46px; right: 10px; z-index: 2;
+  display: grid; min-width: 200px;
+  background: #fff; border: 2px solid #1b1640; box-shadow: 3px 3px 0 rgba(27, 22, 64, 0.25);
+}
+.menu[hidden] { display: none; }
+.menu button { all: unset; cursor: pointer; padding: 8px 12px; font-size: 13px; }
+.menu button:hover, .menu button:focus-visible { background: #1b1640; color: #f6f5f0; }
+
+.body { overflow: auto; padding: 12px 16px 14px; overscroll-behavior: contain; }
+.body p { margin: 0 0 10px; }
+.lead { font-size: 15px; font-weight: 600; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.btn {
+  all: unset; cursor: pointer; font-weight: 600; font-size: 13px;
+  padding: 8px 14px; border: 2px solid #1b1640; background: #f6f5f0;
+  box-shadow: 2px 2px 0 #1b1640;
+}
+.btn:hover { background: #fff; }
+.btn:active { transform: translate(2px, 2px); box-shadow: none; }
+.btn:focus-visible { outline: 3px solid #ffc145; outline-offset: 2px; }
+.btn.primary { background: #1b1640; color: #f6f5f0; }
+.btn.primary:hover { background: #2a2360; }
+
+/* thinking: a 12-block bar that fills in steps */
+.bar { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; margin-top: 4px; }
+.bar i { height: 8px; background: #e2dfd2; animation: fill 1.4s steps(1) infinite; }
+@keyframes fill { 0%, 100% { background: #e2dfd2; } 50% { background: #1b1640; } }
+
+/* verdict */
+.product { font-size: 12px; color: #5f5a86; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.verdict { font: 900 38px/0.95 "SS Big Shoulders", "Arial Narrow", sans-serif; margin: 2px 0 6px; }
+.verdict[data-tone="good"] { color: #0f7a62; }
+.verdict[data-tone="mid"] { color: #8a5a00; }
+.verdict[data-tone="bad"] { color: #c62f24; }
+.score { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; color: #4a456f; font-variant-numeric: tabular-nums; }
+.score b { color: #1b1640; font-size: 16px; }
+.meter { display: grid; grid-template-columns: repeat(10, 10px); gap: 2px; }
+.meter i { height: 10px; background: #e2dfd2; }
+.meter i.on { background: #1b1640; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border: 1.5px solid #b9b6c9; }
+ul { list-style: none; padding: 0; margin: 0 0 12px; }
+li { position: relative; padding-left: 16px; margin: 3px 0; }
+li::before { position: absolute; left: 0; font-weight: 700; }
+li.pro::before { content: "+"; color: #0f7a62; }
+li.con::before { content: "−"; color: #c62f24; }
+
+.chip {
+  all: unset; cursor: pointer; font-size: 12px; font-weight: 600; padding: 5px 9px;
+  border: 1.5px solid #1b1640; background: #fff;
+}
+.chip:hover { background: #1b1640; color: #f6f5f0; }
+.chip:focus-visible { outline: 3px solid #ffc145; outline-offset: 2px; }
+
+.askform { display: flex; gap: 6px; margin-bottom: 10px; }
+.askform input {
+  all: unset; flex: 1; min-width: 0; font-size: 13px; padding: 7px 10px;
+  background: #fff; border: 2px solid #b9b6c9;
+}
+.askform input:focus { border-color: #1b1640; }
+
+.answers { display: grid; gap: 8px; margin-bottom: 8px; }
+.qa { border-left: 3px solid #1b1640; padding-left: 10px; }
+.qa .q { font-weight: 700; margin: 0 0 2px; }
+.qa .a { margin: 0 0 2px; }
+.qa .a.pending { color: #5f5a86; }
+.qa .a.err { color: #c62f24; }
+
+.foot { font-size: 11.5px; color: #5f5a86; margin: 4px 0 0 !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sprite svg, .bubble, .bar i { animation: none !important; }
+  .stage { transition: none; }
+}

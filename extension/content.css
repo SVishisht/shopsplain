@@ -1,6 +1,9 @@
-/* Fonts for the ShopSplain tag and drawer. The UI itself lives in a shadow root
-   (see drawer.css); @font-face has to be declared at document level to apply there. */
+/* Fonts for the ShopSplain assistant. Its UI lives in a shadow root (buddy.css);
+   @font-face has to be declared at document level to apply there. Family names are
+   prefixed so they never clash with a shop's own fonts. */
 @font-face { font-family: "SS Big Shoulders"; font-weight: 900; font-display: swap;
   src: url("chrome-extension://__MSG_@@extension_id__/fonts/big-shoulders-display-latin-900-normal.woff2") format("woff2"); }
 @font-face { font-family: "SS Hanken Grotesk"; font-weight: 100 900; font-display: swap;
   src: url("chrome-extension://__MSG_@@extension_id__/fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "SS Pixelify"; font-weight: 600; font-display: swap;
+  src: url("chrome-extension://__MSG_@@extension_id__/fonts/pixelify-sans-latin-600-normal.woff2") format("woff2"); }

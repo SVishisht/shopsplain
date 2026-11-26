@@ -458,6 +458,26 @@ function applyGateway(origin) {
   document.getElementById("open-dashboard").href = `${origin}/dashboard`;
 }
 
+// Assistant settings (read by content.js on each product page)
+const buddyEnabled = document.getElementById("buddy-enabled");
+const buddySound = document.getElementById("buddy-sound");
+const buddyUnhide = document.getElementById("buddy-unhide");
+async function loadAssistantSettings() {
+  const { buddyEnabled: on = true, buddySound: sound = false, hiddenSites = [] } =
+    await chrome.storage.sync.get(["buddyEnabled", "buddySound", "hiddenSites"]);
+  buddyEnabled.checked = on;
+  buddySound.checked = sound;
+  buddyUnhide.hidden = hiddenSites.length === 0;
+  buddyUnhide.textContent = `Show it again on ${hiddenSites.length} hidden site${hiddenSites.length === 1 ? "" : "s"}`;
+}
+buddyEnabled.addEventListener("change", () => chrome.storage.sync.set({ buddyEnabled: buddyEnabled.checked }));
+buddySound.addEventListener("change", () => chrome.storage.sync.set({ buddySound: buddySound.checked }));
+buddyUnhide.addEventListener("click", async () => {
+  await chrome.storage.sync.set({ hiddenSites: [] });
+  loadAssistantSettings();
+});
+loadAssistantSettings();
+
 // Initialize on open
 (async () => {
   const { gatewayUrl } = await chrome.storage.sync.get("gatewayUrl");

@@ -39,11 +39,30 @@ uvicorn gateway.main:app --port 8000      # uses Redis on localhost:6379 if it's
 
 1. Open `chrome://extensions`, switch on **Developer mode**, choose **Load unpacked** and select the `extension/` folder.
 2. Visit a product page (Amazon, Walmart, eBay, Best Buy, or any shop that publishes schema.org product data), or the [demo store](http://localhost:8000/demo-store).
-3. Click the **Should I buy it?** tag in the corner.
+3. A small pixel-art assistant pops up in the corner and offers to check the listing.
 
-![The extension's verdict drawer on the demo store, flagging counterfeit-priced earbuds with manufactured reviews](docs/screenshots/extension.png)
+![The assistant on the demo store: a pixel-art nerd with a raised finger, next to a verdict for Sony headphones](docs/screenshots/extension.png)
 
-The tag only appears on pages that look like product pages. Its drawer lives in a shadow root, so the shop's CSS can't restyle it and model output is always inserted as text, never HTML. Gateway calls go through the extension's service worker, which avoids mixed-content and private-network blocks. The gateway address can be changed on the popup's Gateway tab.
+What it does:
+
+- **Greets you once per page** with something specific to the listing ("87% off is a big discount. Want me to check it before you buy?"), then waits quietly. Click him to bring the bubble back.
+- **Wags his finger while thinking**, with a progress line built from the page itself ("Comparing $298.00 with $399.99…").
+- **Answers in a plain bubble**: verdict, a 10-block score meter, price and review checks, pros and cons, then quick questions ("Is the price fair?") and a free-text box.
+- **Interactive**: his eyes follow your cursor, you can drag him anywhere (the spot is remembered), Esc closes the bubble, and he's a real button for keyboard users.
+- **Optional 8-bit sounds**, generated with Web Audio (no audio files), off by default.
+- **Easy to silence**: the ⋯ menu hides him on a site, and the popup's Gateway tab turns him off everywhere.
+
+The UI lives in a shadow root, so the shop's CSS can't restyle it, and model output is always inserted as text, never HTML. Gateway calls go through the extension's service worker. The mascot is original pixel art defined as character grids in `scripts/build_sprite.py`; edit the grids and run `python3 scripts/build_sprite.py` to regenerate `extension/buddy-sprite.js`.
+
+## Free to run
+
+ShopSplain is built to cost nothing with free API keys (Gemini via [Google AI Studio](https://aistudio.google.com/apikey), Groq via [console.groq.com](https://console.groq.com/keys)):
+
+- **Answer cache.** A verdict, or a first question about a product, is answered by an AI once and then served from Redis for a day (`CACHE_TTL_SECONDS`). The same product reached through a different URL counts as the same product.
+- **Daily caps.** Each provider gets a per-day budget set under its free tier (`DAILY_REQUEST_LIMITS`, default Gemini 200 and Groq 900). When it's used up, that provider is skipped until tomorrow (UTC) without counting as a failure, and requests move on to the next one.
+- **Offline rules engine.** The last stop in every chain needs no key at all, so a verdict always comes back.
+
+The dashboard shows each provider's free calls used today, and every answer says whether it came from an AI, the cache or the rules engine.
 
 ## How the gateway stays up
 
@@ -105,12 +124,14 @@ All settings are environment variables or `.env` entries; see [`.env.example`](.
 | `MODEL_GEMINI`, `MODEL_GROQ` | `gemini/gemini-3.1-flash-lite`, `groq/openai/gpt-oss-20b` | LiteLLM model names. Check your provider's model list if a call fails with "model not found". |
 | `CB_FAILURE_THRESHOLD` / `CB_COOLDOWN_SECONDS` / `CB_SUCCESS_THRESHOLD` | 3 / 5.0 / 2 | Breaker rules |
 | `CB_HALF_OPEN_MAX_CALLS` | 1 | Concurrent canary requests while recovering |
+| `CACHE_TTL_SECONDS` | `86400` | How long verdicts and first questions are served from cache. `0` turns caching off. |
+| `DAILY_REQUEST_LIMITS` | `{"gemini": 200, "groq": 900}` | Live AI calls per provider per UTC day before it's skipped until tomorrow |
 | `ENABLE_CHAOS` | `true` | Chaos endpoints have no auth: turn them off anywhere real users depend on the gateway |
 
 ## Tests
 
 ```bash
-pytest -q                                            # 61 tests, no network or API keys needed
+pytest -q                                            # 68 tests, no network or API keys needed
 docker compose up -d --build && ./scripts/smoke_test.sh   # end-to-end check of the full stack
 ```
 
@@ -125,11 +146,13 @@ gateway/
   router.py           Task chains, failover, health probes
   providers.py        LiteLLM adapter; routes keyless engines to the rules engine
   rules_engine.py     Offline product analysis and chat
+  budget.py           Answer cache and per-provider daily caps
   shopping_service.py Prompts, JSON parsing, response shaping
   chaos.py            Fault injection
   metrics.py          Prometheus metrics
   static/             Landing page, dashboard, demo store, shared CSS/JS, fonts
-extension/            Chrome extension (Manifest V3)
+extension/            Chrome extension (Manifest V3) with the pixel assistant
+scripts/              Sprite generator, Docker smoke test
 tests/                pytest suite
 ```
 
@@ -141,4 +164,4 @@ tests/                pytest suite
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Fonts: Big Shoulders Display and Hanken Grotesk, both under the SIL Open Font License (`gateway/static/fonts/OFL-LICENSE.txt`).
+MIT, see [LICENSE](LICENSE). Fonts: Big Shoulders Display, Hanken Grotesk and Pixelify Sans, all under the SIL Open Font License (`gateway/static/fonts/OFL-LICENSE.txt`, `extension/fonts/`).

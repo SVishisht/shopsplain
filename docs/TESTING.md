@@ -2,7 +2,7 @@
 
 | What | How | Where it runs |
 | :--- | :--- | :--- |
-| Unit and integration tests | `pytest -q` (61 tests, no network or keys) | Locally and in CI |
+| Unit and integration tests | `pytest -q` (68 tests, no network or keys) | Locally and in CI |
 | Full Docker stack | `docker compose up -d --build && ./scripts/smoke_test.sh` | Locally and in CI (`docker-compose` job) |
 | Breaker races | `tests/test_distributed_breaker.py`, including two tests that add 20 ms of Redis latency | Locally and in CI |
 | Extension on real shops | Manual checklist below | Your Chrome |
@@ -19,9 +19,9 @@ On a local Redis the gap between the old breaker's read and its write was micros
 
 Retail sites can't be tested automatically (they block bots and change often), so this part is manual. Load the extension (`chrome://extensions` → Developer mode → Load unpacked → `extension/`), start the gateway, then for each page:
 
-1. Check the **Should I buy it?** tag appears bottom-right. It should *not* appear on a search results page or the shop's home page.
+1. Check the assistant pops up bottom-right and greets you. It should *not* appear on a search results page or the shop's home page.
 2. Open the popup, choose **This page**, and check the title, price and rating match the page.
-3. Click the tag and check the verdict drawer prints, and the shop's own layout isn't disturbed.
+3. Click **Check it**: he should wag his finger, then show a verdict. Try a quick question, drag him somewhere else, and check the shop's own layout isn't disturbed.
 4. In DevTools → Console, filter for `ShopSplain` and look for errors.
 
 | Shop | Page | Tag shows | Title / price / rating right | Reviews picked up | Notes |

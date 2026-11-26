@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ShopSplain: should you buy it?",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Reads the product page you're on and tells you whether to buy it, wait, or walk away. Backed by a self-healing multi-provider AI gateway.",
   "permissions": [
     "activeTab",
@@ -30,6 +30,8 @@
         "https://*/*"
       ],
       "js": [
+        "buddy-sprite.js",
+        "buddy.js",
         "content.js"
       ],
       "css": [
@@ -50,7 +52,7 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "drawer.css",
+        "buddy.css",
         "fonts/*.woff2"
       ],
       "matches": [
