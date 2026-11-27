@@ -1,6 +1,6 @@
 fastapi>=0.115.0
 uvicorn[standard]>=0.30.0
-litellm>=1.50.0
+litellm==1.111.0  # pinned: 1.82.7 and 1.82.8 on PyPI were malicious (March 2026)
 redis>=5.0.8
 fakeredis[lua]>=2.25.0
 prometheus-client>=0.21.0

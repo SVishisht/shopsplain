@@ -21,7 +21,7 @@ import threading
 import time
 from collections import OrderedDict
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Iterable, Optional, Tuple
 
 import redis
 
@@ -104,9 +104,15 @@ class AnswerCache:
 class DailyQuota:
     """Counts LLM calls per provider per UTC day against configured caps."""
 
-    def __init__(self, redis_client: Optional[redis.Redis], limits: Dict[str, int]):
+    def __init__(self, redis_client: Optional[redis.Redis], limits: Dict[str, int],
+                 paid: Iterable[str] = (), require_shared: bool = False):
         self.redis = redis_client
         self.limits = {k: int(v) for k, v in (limits or {}).items() if int(v) > 0}
+        # Paid providers fail closed: no cap, or no working shared counter, means no call.
+        self.paid = set(paid or ())
+        # True when Redis is meant to hold the counters (USE_REDIS). Then a missing
+        # Redis client means the gateway couldn't connect, not that it runs locally.
+        self.require_shared = require_shared
         self._local: Dict[str, int] = {}
         self._lock = threading.Lock()
 
@@ -148,6 +154,45 @@ class DailyQuota:
         with self._lock:
             self._local[key] = self._local.get(key, 0) + 1
             return self._local[key]
+
+    def try_acquire(self, provider: str) -> Tuple[bool, str]:
+        """Reserve one call atomically. Returns (allowed, reason).
+
+        reason is "" when allowed, otherwise "daily_limit", "no_cap" (a paid provider
+        without a configured cap) or "counter_unavailable" (a paid provider while the
+        shared counter can't be used).
+        """
+        cap = self.limit(provider)
+        paid = provider in self.paid
+        if paid and cap is None:
+            return False, "no_cap"
+        key = self._key(provider)
+        if self.redis is not None:
+            try:
+                pipe = self.redis.pipeline()
+                pipe.incr(key)
+                pipe.expire(key, 2 * 86400)
+                count = int(pipe.execute()[0])
+                if cap is not None and count > cap:
+                    try:
+                        self.redis.decr(key)
+                    except redis.RedisError:
+                        pass
+                    return False, "daily_limit"
+                return True, ""
+            except redis.RedisError as exc:
+                if paid:
+                    logger.warning("Quota counter unavailable; refusing paid provider '%s': %s", provider, exc)
+                    return False, "counter_unavailable"
+                logger.warning("Quota write failed, using memory: %s", exc)
+        elif paid and self.require_shared:
+            return False, "counter_unavailable"
+        with self._lock:
+            count = self._local.get(key, 0) + 1
+            if cap is not None and count > cap:
+                return False, "daily_limit"
+            self._local[key] = count
+            return True, ""
 
     def snapshot(self, providers) -> Dict[str, Dict[str, Optional[int]]]:
         return {p: {"used": self.used(p), "limit": self.limit(p)} for p in providers}

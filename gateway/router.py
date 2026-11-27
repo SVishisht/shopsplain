@@ -36,7 +36,8 @@ class SelfHealingRouter:
 
     def __init__(self, redis_client: Optional[redis.Redis] = None):
         self.redis = redis_client
-        self.quota = DailyQuota(redis_client, settings.daily_request_limits)
+        self.quota = DailyQuota(redis_client, settings.daily_request_limits,
+                                paid=settings.paid_providers, require_shared=settings.use_redis)
         self.circuit_breakers: Dict[str, RedisCircuitBreaker] = {}
         for chain in settings.routing_chains.values():
             for provider in chain:
@@ -85,9 +86,7 @@ class SelfHealingRouter:
 
                 live = ProviderAdapter.is_live(provider)
                 if live and not self.quota.has_room(provider):
-                    msg = (f"Provider '{provider}' reached its daily free-tier cap "
-                           f"({self.quota.limit(provider)} calls). Skipping until tomorrow (UTC).")
-                    failover_history.append(msg)
+                    failover_history.append(self._quota_message(provider, "daily_limit"))
                     record_failover_metric(provider, next_provider, reason="daily_limit")
                     continue
 
@@ -107,11 +106,18 @@ class SelfHealingRouter:
                                            reason="circuit_open" if blocked.reason == "open" else blocked.reason)
                     continue
 
+                if live:
+                    # Reserve the call atomically: the check above is only a cheap pre-filter.
+                    allowed, why = self.quota.try_acquire(provider)
+                    if not allowed:
+                        logger.warning("Skipping '%s': %s", provider, why)
+                        failover_history.append(self._quota_message(provider, why))
+                        record_failover_metric(provider, next_provider, reason=why)
+                        continue
+
                 start = time.perf_counter()
                 try:
                     await chaos_engine.evaluate_and_apply(provider)
-                    if live:
-                        self.quota.consume(provider)
                     result = await ProviderAdapter.call_provider(
                         provider=provider,
                         messages=messages,
@@ -131,8 +137,11 @@ class SelfHealingRouter:
                         route=task,
                     ).inc()
                     record_failover_metric(provider, next_provider, reason=type(e).__name__)
+                    # Provider error text stays in the server log: it can echo request
+                    # details or key fragments, so clients only see the error type.
+                    detail = f": {str(e)[:80]}" if not live else ""
                     failover_history.append(
-                        f"Provider '{provider}' failed with {type(e).__name__}: {str(e)[:80]}. "
+                        f"Provider '{provider}' failed with {type(e).__name__}{detail}. "
                         f"Failing over to '{next_provider}'."
                     )
                     continue
@@ -154,9 +163,24 @@ class SelfHealingRouter:
                     "circuit_breaker_states": self.breaker_states(),
                 }
 
-            raise AllProvidersFailed(f"All providers in chain {chain} exhausted. Last error: {last_error}")
+            if last_error is not None:
+                logger.error("All providers in chain %s exhausted. Last error: %s", chain, last_error)
+            raise AllProvidersFailed(
+                f"All providers in chain {chain} are unavailable right now. "
+                f"Last error: {type(last_error).__name__ if last_error else 'none'}")
         finally:
             ACTIVE_INFLIGHT_REQUESTS.dec()
+
+    def _quota_message(self, provider: str, reason: str) -> str:
+        if reason == "no_cap":
+            return (f"Provider '{provider}' is paid and has no daily cap set "
+                    f"(DAILY_REQUEST_LIMITS). Skipping.")
+        if reason == "counter_unavailable":
+            return (f"Provider '{provider}' is paid and its usage counter (Redis) is "
+                    f"unreachable. Skipping until it is back.")
+        kind = "spending" if provider in self.quota.paid else "free-tier"
+        return (f"Provider '{provider}' reached its daily {kind} cap "
+                f"({self.quota.limit(provider)} calls). Skipping until tomorrow (UTC).")
 
     async def probe_provider_health(self, provider: str) -> Dict[str, Any]:
         """Operator-triggered health probe; its result counts toward the breaker."""
@@ -166,7 +190,11 @@ class SelfHealingRouter:
         try:
             await chaos_engine.evaluate_and_apply(provider)
             if ProviderAdapter.is_live(provider):
-                self.quota.consume(provider)
+                allowed, why = self.quota.try_acquire(provider)
+                if not allowed:
+                    return {"provider": provider, "probe_result": "skipped", "reason": why,
+                            "latency_ms": 0.0, "state_before": before.value,
+                            "state_after": before.value, "healed": False}
             ok = await ProviderAdapter.health_probe(provider)
         except Exception as e:
             logger.warning("Health probe for '%s' hit chaos fault: %s", provider, e)

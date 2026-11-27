@@ -36,7 +36,12 @@ class GatewaySettings(BaseSettings):
     # Live LLM calls allowed per provider per UTC day before it is skipped until
     # tomorrow. Set a little under each free tier. JSON in the environment, e.g.
     # DAILY_REQUEST_LIMITS='{"gemini": 200, "groq": 900}'. 0 or missing = no cap.
-    daily_request_limits: Dict[str, int] = Field(default_factory=lambda: {"gemini": 200, "groq": 900})
+    daily_request_limits: Dict[str, int] = Field(
+        default_factory=lambda: {"openai": 50, "anthropic": 50, "gemini": 200, "groq": 900})
+    # Providers that bill per call. They are only called when they have a daily cap
+    # and the shared (Redis) counter can be read and written; otherwise they are
+    # skipped, so a Redis outage or a restart can never lift the cap.
+    paid_providers: List[str] = Field(default_factory=lambda: ["openai", "anthropic"])
 
     # Public deployments: when ADMIN_TOKEN is set, operator actions (fault injection,
     # breaker resets, health probes) need the header `X-Admin-Token: <token>`.
@@ -44,6 +49,20 @@ class GatewaySettings(BaseSettings):
     # Per-client limit on analysis/chat requests (0 = off), counted per IP per window.
     rate_limit_requests: int = 30
     rate_limit_window_seconds: int = 600
+    # How the client address is found behind a proxy. The last N entries of
+    # X-Forwarded-For were added by proxies we trust; the client is the entry before
+    # them (counted from the right, so a client can't spoof it by sending its own
+    # header). Or name a header the host sets itself, e.g. CLIENT_IP_HEADER=cf-connecting-ip.
+    trusted_proxy_hops: int = 1
+    client_ip_header: str = ""
+    # Browser origins allowed to call the API ("*" for any). On a public deployment,
+    # set this to the gateway's own URL so other sites can't use visitors' browsers.
+    cors_origins: List[str] = Field(default_factory=lambda: ["*"])
+    # Request size limits (characters). Longer text is cut, so one call can't be huge.
+    max_text_chars: int = 2000
+    max_description_chars: int = 3000
+    max_list_items: int = 12
+    max_chat_messages: int = 12
     # Reuse the /api/providers/status response for this long (saves Redis commands).
     status_cache_seconds: float = 2.0
 
@@ -63,7 +82,7 @@ class GatewaySettings(BaseSettings):
     groq_api_key: str = ""
 
     model_openai: str = "gpt-4o-mini"
-    model_anthropic: str = "claude-3-5-haiku-20241022"
+    model_anthropic: str = "claude-haiku-5-5"
     model_gemini: str = "gemini/gemini-3.1-flash-lite"
     model_groq: str = "groq/openai/gpt-oss-20b"
 
@@ -85,6 +104,10 @@ class GatewaySettings(BaseSettings):
             "groq": self.model_groq,
             "mock": "shopsplain-rules-v1",
         }
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() in ("production", "prod")
 
     @property
     def simulation_enabled(self) -> bool:

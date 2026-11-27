@@ -60,7 +60,9 @@ The UI lives in a shadow root, so the shop's CSS can't restyle it, and model out
 ShopSplain is built to cost nothing with free API keys (Gemini via [Google AI Studio](https://aistudio.google.com/apikey), Groq via [console.groq.com](https://console.groq.com/keys)):
 
 - **Answer cache.** A verdict, or a first question about a product, is answered by an AI once and then served from Redis for a day (`CACHE_TTL_SECONDS`). The same product reached through a different URL counts as the same product.
-- **Daily caps.** Each provider gets a per-day budget set under its free tier (`DAILY_REQUEST_LIMITS`, default Gemini 200 and Groq 900). When it's used up, that provider is skipped until tomorrow (UTC) without counting as a failure, and requests move on to the next one.
+- **Daily caps.** Each provider gets a per-day budget (`DAILY_REQUEST_LIMITS`, default OpenAI 50, Anthropic 50, Gemini 200, Groq 900). When it's used up, that provider is skipped until tomorrow (UTC) without counting as a failure, and requests move on to the next one.
+- **Paid engines fail closed.** OpenAI and Anthropic (`PAID_PROVIDERS`) are only called when they have a cap and the shared counter in Redis is reachable. If Redis is down, or a paid engine has no cap, it's skipped rather than called uncounted.
+- **Size limits.** Product text, reviews and chat messages are cut to a fixed length (`MAX_TEXT_CHARS`, `MAX_DESCRIPTION_CHARS`, `MAX_LIST_ITEMS`, `MAX_CHAT_MESSAGES`), so no single request can make a large AI call.
 - **Offline rules engine.** The last stop in every chain needs no key at all, so a verdict always comes back.
 
 The dashboard shows each provider's free calls used today, and every answer says whether it came from an AI, the cache or the rules engine.
@@ -77,7 +79,7 @@ Running on your own machine is fine for development. To have the extension work 
 | Extension | GitHub release zip (`release-extension` workflow) | The Chrome Web Store needs a one-time developer fee; the zip doesn't. |
 
 1. **Redis:** create a free Upstash database and copy its `rediss://…` URL.
-2. **Gateway:** in Render, choose New > Blueprint and pick this repository. Paste the Redis URL and your Gemini and Groq keys when asked. Render generates `ADMIN_TOKEN` (find it under the service's Environment tab) and sets `ENABLE_CHAOS=false`.
+2. **Gateway:** in Render, choose New > Blueprint and pick this repository. Paste the Redis URL and your API keys when asked (OpenAI and Anthropic are optional and capped by `DAILY_REQUEST_LIMITS`). Render generates `ADMIN_TOKEN` (find it under the service's Environment tab) and sets `ENABLE_CHAOS=false`.
 3. **Check it:** `BASE=https://<your-service>.onrender.com ./scripts/smoke_test.sh` (the chaos checks are skipped automatically when chaos is off).
 4. **Keep it awake:** add a repository variable `GATEWAY_URL` with the same address (Settings > Secrets and variables > Actions > Variables).
 5. **Extension:** in its popup's Gateway tab, set the address to your Render URL and allow the permission prompt.
@@ -150,15 +152,17 @@ All settings are environment variables or `.env` entries; see [`.env.example`](.
 | `CB_FAILURE_THRESHOLD` / `CB_COOLDOWN_SECONDS` / `CB_SUCCESS_THRESHOLD` | 3 / 5.0 / 2 | Breaker rules |
 | `CB_HALF_OPEN_MAX_CALLS` | 1 | Concurrent canary requests while recovering |
 | `CACHE_TTL_SECONDS` | `86400` | How long verdicts and first questions are served from cache. `0` turns caching off. |
-| `DAILY_REQUEST_LIMITS` | `{"gemini": 200, "groq": 900}` | Live AI calls per provider per UTC day before it's skipped until tomorrow |
-| `ADMIN_TOKEN` | empty | When set, operator actions need the `X-Admin-Token` header |
+| `DAILY_REQUEST_LIMITS` | `{"openai": 50, "anthropic": 50, "gemini": 200, "groq": 900}` | Live AI calls per provider per UTC day before it's skipped until tomorrow. Paid engines without an entry are never called. |
+| `CORS_ORIGINS` | `["*"]` | Browser origins allowed to call the API. On a public deployment, set it to your gateway's URL. |
+| `TRUSTED_PROXY_HOPS` / `CLIENT_IP_HEADER` | 1 / empty | How the rate limiter finds the client's address behind a proxy |
+| `ADMIN_TOKEN` | empty | When set, operator actions need the `X-Admin-Token` header. With `ENVIRONMENT=production` and no token, operator actions are off. |
 | `RATE_LIMIT_REQUESTS` / `RATE_LIMIT_WINDOW_SECONDS` | 30 / 600 | Analyses and questions allowed per client per window (`0` turns it off) |
 | `ENABLE_CHAOS` | `true` | Turn off on any public deployment |
 
 ## Tests
 
 ```bash
-pytest -q                                            # 77 tests, no network or API keys needed
+pytest -q                                            # 87 tests, no network or API keys needed
 docker compose up -d --build && ./scripts/smoke_test.sh   # end-to-end check of the full stack
 ```
 

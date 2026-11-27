@@ -6,6 +6,7 @@ from typing import List, Optional
 import redis
 import hmac
 import time as _time
+from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -44,6 +45,21 @@ router: Optional[SelfHealingRouter] = None
 shopping_service: Optional[ShoppingAssistantService] = None
 
 
+def _redact_url(url: str) -> str:
+    """Drop the password from a URL such as rediss://default:secret@host:6379."""
+    try:
+        parts = urlsplit(url)
+        if parts.password:
+            host = parts.hostname or ""
+            if parts.port:
+                host += f":{parts.port}"
+            user = f"{parts.username}:***@" if parts.username else "***@"
+            return urlunsplit((parts.scheme, user + host, parts.path, parts.query, parts.fragment))
+    except ValueError:
+        return "<unparseable url>"
+    return url
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global redis_client, router, shopping_service
@@ -60,14 +76,17 @@ async def lifespan(app: FastAPI):
             )
             r.ping()
             redis_client = r
-            logger.info(f"Connected to Redis at {settings.redis_url}")
+            logger.info("Connected to Redis at %s", _redact_url(settings.redis_url))
         except Exception as e:
-            logger.warning(f"Could not connect to Redis ({e}). Running in-memory circuit breakers.")
+            logger.warning("Could not connect to Redis (%s). Running in-memory circuit breakers; "
+                           "paid providers stay off until Redis is back.", type(e).__name__)
             redis_client = None
     else:
         logger.info("USE_REDIS is false. Using in-memory circuit breakers.")
         redis_client = None
 
+    if settings.is_production and not settings.admin_token:
+        logger.warning("ENVIRONMENT=production without ADMIN_TOKEN: operator actions are disabled.")
     router = SelfHealingRouter(redis_client=redis_client)
     shopping_service = ShoppingAssistantService(router=router)
     yield
@@ -102,13 +121,14 @@ async def serve_demo_store():
     return FileResponse(STATIC_DIR / "demo-store.html", media_type="text/html")
 
 
-# Enable CORS for Chrome Extension and local web dashboards
+# CORS for local web dashboards. The extension calls through its service worker
+# (host_permissions), so it doesn't need CORS. No cookies are used: no credentials.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=settings.cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "X-Admin-Token"],
 )
 
 
@@ -123,6 +143,8 @@ def _redis_alive() -> bool:
 
 def require_operator(x_admin_token: Optional[str] = Header(None)):
     """Operator actions are open locally; on a public deployment set ADMIN_TOKEN."""
+    if settings.is_production and not settings.admin_token:
+        raise HTTPException(status_code=403, detail="Operator actions are disabled: set ADMIN_TOKEN")
     if settings.admin_token and not hmac.compare_digest(x_admin_token or "", settings.admin_token):
         raise HTTPException(status_code=401, detail="This action needs the operator token (X-Admin-Token header)")
     forget_status()
@@ -138,9 +160,20 @@ def forget_status():
 
 
 def client_ip(request: Request) -> str:
-    # Behind a host's proxy (Render, Fly, ...) the client is the first X-Forwarded-For entry.
-    fwd = request.headers.get("x-forwarded-for", "")
-    return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "unknown")
+    """The caller's address, for rate limiting.
+
+    The leftmost X-Forwarded-For entry is whatever the client sent, so it can't be
+    trusted. Proxies append to the right, so count TRUSTED_PROXY_HOPS from the right.
+    """
+    if settings.client_ip_header:
+        value = request.headers.get(settings.client_ip_header, "").strip()
+        if value:
+            return value
+    hops = settings.trusted_proxy_hops
+    fwd = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
+    if hops > 0 and fwd:
+        return fwd[-min(hops, len(fwd))]
+    return request.client.host if request.client else "unknown"
 
 
 def rate_limit(request: Request):
@@ -160,10 +193,12 @@ def rate_limit(request: Request):
         except Exception:
             count = None
     if count is None:
+        if len(_rate_local) > 5000:
+            # Drop old windows only; clearing everything would reset every client's count.
+            for k in [k for k in _rate_local if not k.endswith(f":{bucket}")]:
+                del _rate_local[k]
         _rate_local[key] = _rate_local.get(key, 0) + 1
         count = _rate_local[key]
-        if len(_rate_local) > 5000:
-            _rate_local.clear()
     if count > limit:
         retry = int(window - (_time.time() % window)) + 1
         raise HTTPException(status_code=429, detail="Too many requests from this address. Try again later.",
@@ -202,8 +237,8 @@ async def analyze_product(product: ProductData):
     except AllProvidersFailed as e:
         raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:
-        logger.error(f"Error analyzing product: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception("Error analyzing product: %s", e)
+        raise HTTPException(status_code=500, detail="Something went wrong. Try again.")
 
 
 @app.post("/api/chat", response_model=ChatResponse, dependencies=[Depends(rate_limit)])
@@ -223,8 +258,8 @@ async def chat_endpoint(request: ChatRequest):
     except AllProvidersFailed as e:
         raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:
-        logger.error(f"Error in chat endpoint: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception("Error in chat endpoint: %s", e)
+        raise HTTPException(status_code=500, detail="Something went wrong. Try again.")
 
 
 @app.get("/api/providers/status", response_model=GatewayStatusResponse)

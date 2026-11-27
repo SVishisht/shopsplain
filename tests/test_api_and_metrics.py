@@ -248,3 +248,27 @@ def test_status_is_briefly_cached_but_actions_refresh_it(client):
     after = client.get("/api/providers/status").json()
     assert first["circuit_breakers"]["gemini"]["state"] == "CLOSED"
     assert after["circuit_breakers"]["gemini"]["state"] == "OPEN"
+
+
+def test_rate_limit_ignores_a_spoofed_forwarded_for(client, monkeypatch):
+    from gateway.config import settings
+    monkeypatch.setattr(settings, "rate_limit_requests", 2)
+    body = {"messages": [{"role": "user", "content": "hi"}]}
+    # The proxy appends the real address; whatever the client put in front changes nothing.
+    codes = [client.post("/api/chat", json=body,
+                         headers={"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.50"}).status_code
+             for i in range(3)]
+    assert codes == [200, 200, 429]
+
+
+def test_operator_actions_locked_in_production_without_token(client, monkeypatch):
+    from gateway.config import settings
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "admin_token", "")
+    assert client.post("/api/circuit-breaker/reset").status_code == 403
+
+
+def test_redis_password_is_not_logged():
+    from gateway.main import _redact_url
+    shown = _redact_url("rediss://default:hunter2secret@eu1-example.upstash.io:6379")
+    assert "hunter2secret" not in shown and "upstash.io:6379" in shown

@@ -1,6 +1,20 @@
-from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field
+from typing import List, Literal, Optional, Dict, Any
+from pydantic import BaseModel, Field, field_validator
 from enum import Enum
+
+from gateway.config import settings
+
+
+# Input limits. Every field that reaches a prompt is cut to a fixed size, so no
+# request can make an LLM call large (and expensive). Text is truncated, not
+# rejected, because shop pages can be long and the extension shouldn't fail on them.
+def _cut(value: Any, limit: int) -> Any:
+    if isinstance(value, str) and len(value) > limit:
+        return value[:limit]
+    return value
+
+
+SHORT_TEXT = 300  # titles, names, URLs, currency, dates
 
 
 class CircuitState(str, Enum):
@@ -33,6 +47,16 @@ class ProductReview(BaseModel):
     verified_purchase: Optional[bool] = False
     date: Optional[str] = None
 
+    @field_validator("author", "title", "date", mode="before")
+    @classmethod
+    def _short(cls, v):
+        return _cut(v, SHORT_TEXT)
+
+    @field_validator("content", mode="before")
+    @classmethod
+    def _content(cls, v):
+        return _cut(v, settings.max_text_chars)
+
 
 class ProductData(BaseModel):
     title: str = Field(..., description="Product name/title")
@@ -47,6 +71,28 @@ class ProductData(BaseModel):
     features: List[str] = Field(default_factory=list, description="Bullet point features")
     description: Optional[str] = Field(None, description="Full or excerpted product description")
     reviews: List[ProductReview] = Field(default_factory=list, description="Sample reviews for sentiment & fake review audit")
+
+    @field_validator("title", "currency", "seller", "url", "category", mode="before")
+    @classmethod
+    def _short(cls, v):
+        return _cut(v, SHORT_TEXT)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def _description(cls, v):
+        return _cut(v, settings.max_description_chars)
+
+    @field_validator("features", mode="before")
+    @classmethod
+    def _features(cls, v):
+        if isinstance(v, list):
+            return [_cut(f, SHORT_TEXT) for f in v[:settings.max_list_items]]
+        return v
+
+    @field_validator("reviews", mode="before")
+    @classmethod
+    def _reviews(cls, v):
+        return v[:settings.max_list_items] if isinstance(v, list) else v
 
 
 class BuyVerdict(str, Enum):
@@ -94,14 +140,26 @@ class ProductAnalysisResponse(BaseModel):
 
 
 class ChatMessage(BaseModel):
-    role: str = Field(..., description="'user', 'assistant', or 'system'")
+    # Clients may not send "system" turns: those would override the assistant's instructions.
+    role: Literal["user", "assistant"] = Field(..., description="'user' or 'assistant'")
     content: str
+
+    @field_validator("content", mode="before")
+    @classmethod
+    def _content(cls, v):
+        return _cut(v, settings.max_text_chars)
 
 
 class ChatRequest(BaseModel):
     messages: List[ChatMessage]
     product_context: Optional[ProductData] = None
     task: RouteRuleTask = RouteRuleTask.CHAT
+
+    @field_validator("messages", mode="before")
+    @classmethod
+    def _recent_only(cls, v):
+        # Long chats keep only the latest turns.
+        return v[-settings.max_chat_messages:] if isinstance(v, list) else v
 
 
 class ChatResponse(BaseModel):
