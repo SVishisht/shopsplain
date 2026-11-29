@@ -17,14 +17,11 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
-      - key: OPENAI_API_KEY     # optional, paid: capped below
-        sync: false
-      - key: ANTHROPIC_API_KEY  # optional, paid: capped below
-        sync: false
+      # OpenAI and Anthropic are paid and left out on purpose: without their keys
+      # they are skipped. To add them later, set OPENAI_API_KEY / ANTHROPIC_API_KEY
+      # in the dashboard; the caps below already apply.
       - key: DAILY_REQUEST_LIMITS   # calls per provider per UTC day; paid engines without a cap are never called
         value: '{"openai": 50, "anthropic": 50, "gemini": 200, "groq": 900}'
-      - key: MODEL_ANTHROPIC
-        value: claude-haiku-5-5
       - key: ADMIN_TOKEN        # unlocks the dashboard's operator buttons
         generateValue: true
       - key: ENABLE_CHAOS       # nobody can break a public gateway

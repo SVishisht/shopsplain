@@ -79,7 +79,7 @@ Running on your own machine is fine for development. To have the extension work 
 | Extension | GitHub release zip (`release-extension` workflow) | The Chrome Web Store needs a one-time developer fee; the zip doesn't. |
 
 1. **Redis:** create a free Upstash database and copy its `rediss://…` URL.
-2. **Gateway:** in Render, choose New > Blueprint and pick this repository. Paste the Redis URL and your API keys when asked (OpenAI and Anthropic are optional and capped by `DAILY_REQUEST_LIMITS`). Render generates `ADMIN_TOKEN` (find it under the service's Environment tab) and sets `ENABLE_CHAOS=false`.
+2. **Gateway:** in Render, choose New > Blueprint and pick this repository. Paste the Redis URL and your Gemini and Groq keys when asked. OpenAI and Anthropic are left out; add their keys later in the dashboard if you want them (they are capped by `DAILY_REQUEST_LIMITS`). Render generates `ADMIN_TOKEN` (find it under the service's Environment tab) and sets `ENABLE_CHAOS=false`.
 3. **Check it:** `BASE=https://<your-service>.onrender.com ./scripts/smoke_test.sh` (the chaos checks are skipped automatically when chaos is off).
 4. **Keep it awake:** add a repository variable `GATEWAY_URL` with the same address (Settings > Secrets and variables > Actions > Variables).
 5. **Extension:** in its popup's Gateway tab, set the address to your Render URL and allow the permission prompt.
@@ -162,7 +162,7 @@ All settings are environment variables or `.env` entries; see [`.env.example`](.
 ## Tests
 
 ```bash
-pytest -q                                            # 87 tests, no network or API keys needed
+pytest -q                                            # 88 tests, no network or API keys needed
 docker compose up -d --build && ./scripts/smoke_test.sh   # end-to-end check of the full stack
 ```
 
