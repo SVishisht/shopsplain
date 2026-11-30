@@ -37,10 +37,11 @@
           }
           if (productObj.brand && productObj.brand.name) data.seller = productObj.brand.name;
 
-          // Offers / Price
+          // Offers / Price (AggregateOffer carries lowPrice instead of price)
           const offers = Array.isArray(productObj.offers) ? productObj.offers[0] : productObj.offers;
           if (offers) {
-            if (offers.price) data.price = parseFloat(offers.price);
+            const offerPrice = offers.price != null ? offers.price : offers.lowPrice;
+            if (offerPrice != null && !isNaN(parseFloat(offerPrice))) data.price = parseFloat(offerPrice);
             if (offers.priceCurrency) data.currency = offers.priceCurrency;
             const listPrice = offers.priceSpecification && [].concat(offers.priceSpecification)
               .find((p) => /ListPrice|StrikethroughPrice/i.test(p.priceType || ""));
@@ -74,6 +75,21 @@
       }
     }
 
+    // Some shops (e.g. Shopify themes) publish the rating as its own AggregateRating block.
+    if (data.rating == null) {
+      for (const script of jsonLdScripts) {
+        try {
+          const rating = findTypeInJsonLd(JSON.parse(script.textContent.trim()), ["AggregateRating"]);
+          if (rating && rating.ratingValue) {
+            data.rating = parseFloat(rating.ratingValue);
+            const count = rating.reviewCount || rating.ratingCount;
+            if (count) data.review_count = parseInt(count, 10);
+            break;
+          }
+        } catch (e) { /* ignore */ }
+      }
+    }
+
     // 2. Platform-Specific DOM Selectors Fallback / Augmentation
     const hostname = window.location.hostname;
 
@@ -82,20 +98,41 @@
       const titleElem = document.getElementById("productTitle");
       if (titleElem) data.title = titleElem.innerText.trim();
 
-      const priceWhole = document.querySelector(".a-price .a-price-whole");
-      const priceFraction = document.querySelector(".a-price .a-price-fraction");
-      const priceOffscreen = document.querySelector(".a-price .a-offscreen") || document.getElementById("priceblock_ourprice");
+      // Only read prices from the buy box. The first .a-price on the page is often a
+      // carousel of other products (and the only price at all when this item is out of stock).
+      // Amazon renders several buy-box containers, some with an empty price, so try each in turn.
+      const priceBoxes = [...document.querySelectorAll(
+        "#corePriceDisplay_desktop_feature_div, #corePrice_desktop, #corePrice_feature_div, #apex_desktop, #apex_offerDisplay_desktop")];
+      const readAmazonPrice = (box) => {
+        const off = box.querySelector(".a-price:not(.a-text-price) .a-offscreen");
+        if (off && off.textContent.trim()) return parsePriceString(off.textContent);
+        const whole = box.querySelector(".a-price:not(.a-text-price) .a-price-whole");
+        if (!whole) return { val: null };
+        const frac = box.querySelector(".a-price:not(.a-text-price) .a-price-fraction");
+        const w = whole.textContent.replace(/[^0-9]/g, "");
+        const f = frac ? frac.textContent.replace(/[^0-9]/g, "") : "";
+        const symbol = box.querySelector(".a-price-symbol")?.textContent || "";
+        return w ? { val: parseFloat(`${w}.${f || "00"}`), currency: parsePriceString(symbol + "0").currency } : { val: null };
+      };
 
-      if (priceOffscreen) {
-        const parsed = parsePriceString(priceOffscreen.innerText);
-        if (parsed.val) {
-          data.price = parsed.val;
-          data.currency = parsed.currency;
+      data.price = null;
+      for (const box of priceBoxes) {
+        const parsed = readAmazonPrice(box);
+        if (parsed.val) { data.price = parsed.val; data.currency = parsed.currency; break; }
+      }
+      if (data.price == null) {
+        const legacy = document.getElementById("priceblock_ourprice") || document.getElementById("priceblock_dealprice");
+        const parsed = legacy ? parsePriceString(legacy.textContent) : { val: null };
+        if (parsed.val) { data.price = parsed.val; data.currency = parsed.currency; }
+      }
+
+      // List / M.R.P. price shown struck through next to the deal price.
+      if (data.price != null) {
+        for (const box of priceBoxes) {
+          const found = [...box.querySelectorAll(".basisPrice .a-offscreen, .a-text-price .a-offscreen")]
+            .map((e) => parsePriceString(e.textContent).val).find((v) => v && v > data.price);
+          if (found) { data.original_price = found; break; }
         }
-      } else if (priceWhole) {
-        const whole = priceWhole.innerText.replace(/[^0-9]/g, "");
-        const frac = priceFraction ? priceFraction.innerText.replace(/[^0-9]/g, "") : "00";
-        data.price = parseFloat(`${whole}.${frac}`);
       }
 
       const ratingElem = document.querySelector("#acrPopover");
@@ -117,16 +154,18 @@
         }
       });
 
-      const reviewCards = document.querySelectorAll(".review");
+      // Amazon marks review cards with data-hook="review"; the old ".review" class is gone.
+      const reviewCards = document.querySelectorAll("[data-hook='review'], .review");
       if (reviewCards.length > 0) {
         data.reviews = [];
         reviewCards.forEach((rc, idx) => {
           if (idx >= 6) return;
-          const rTitle = rc.querySelector(".review-title span, [data-hook='review-title']")?.innerText.trim() || "";
-          const rContent = rc.querySelector(".review-text span, [data-hook='review-body']")?.innerText.trim() || "";
+          const rTitle = rc.querySelector("[data-hook='reviewTitle'], [data-hook='review-title'], .review-title span")?.innerText.trim() || "";
+          const rContent = rc.querySelector("[data-hook='reviewText'], [data-hook='review-body'], .review-text span")?.innerText.trim() || "";
           const rRatingText = rc.querySelector(".review-rating span, [data-hook='review-star-rating']")?.innerText || "5.0";
           const rRatingMatch = rRatingText.match(/([0-9.]+)/);
-          const rVerified = !!rc.querySelector("[data-hook='avp-badge']");
+          const rVerified = !!rc.querySelector("[data-hook='avp-badge'], [data-hook='avp-badge-linkless']") ||
+            /verified purchase/i.test(rc.querySelector("[data-hook='review-badges'], [data-hook='format-strip-linkless']")?.textContent || "");
 
           if (rContent) {
             data.reviews.push({
@@ -180,24 +219,28 @@
     return data;
   }
 
-  function findProductInJsonLd(obj) {
-    if (!obj) return null;
-    if (obj["@type"] === "Product" || obj["@type"] === "http://schema.org/Product") {
-      return obj;
-    }
-    if (Array.isArray(obj["@graph"])) {
-      for (const item of obj["@graph"]) {
-        const res = findProductInJsonLd(item);
-        if (res) return res;
-      }
-    }
+  // "@type" can be a string, a full schema.org URL, or an array of either.
+  function hasType(obj, types) {
+    return [].concat(obj["@type"] || []).some((t) => types.includes(String(t).replace(/^https?:\/\/schema\.org\//, "")));
+  }
+
+  function findTypeInJsonLd(obj, types) {
+    if (!obj || typeof obj !== "object") return null;
     if (Array.isArray(obj)) {
       for (const item of obj) {
-        const res = findProductInJsonLd(item);
+        const res = findTypeInJsonLd(item, types);
         if (res) return res;
       }
+      return null;
     }
+    if (hasType(obj, types)) return obj;
+    if (Array.isArray(obj["@graph"])) return findTypeInJsonLd(obj["@graph"], types);
     return null;
+  }
+
+  // ProductGroup is what Shopify and other variant-heavy shops publish.
+  function findProductInJsonLd(obj) {
+    return findTypeInJsonLd(obj, ["Product", "ProductGroup"]);
   }
 
   function parsePriceString(str) {
@@ -208,7 +251,13 @@
     else if (str.includes("¥")) currency = "JPY";
     else if (str.includes("₹")) currency = "INR";
 
-    const cleaned = str.replace(/[^0-9.]/g, "");
+    // "1,299.00" (US/IN) vs "1.299,00" (EU): whichever separator comes last is the decimal one.
+    let cleaned = str.replace(/[^0-9.,]/g, "");
+    if (cleaned.lastIndexOf(",") > cleaned.lastIndexOf(".") && /,\d{1,2}$/.test(cleaned)) {
+      cleaned = cleaned.replace(/\./g, "").replace(",", ".");
+    } else {
+      cleaned = cleaned.replace(/,/g, "");
+    }
     const val = parseFloat(cleaned);
     return { val: isNaN(val) ? null : val, currency };
   }
@@ -221,7 +270,8 @@
     const hasJsonLd = [...document.querySelectorAll('script[type="application/ld+json"]')]
       .some((s) => { try { return !!findProductInJsonLd(JSON.parse(s.textContent)); } catch (e) { return false; } });
     const ogProduct = /product/i.test(document.querySelector('meta[property="og:type"]')?.content || "");
-    return Boolean(data.title) && (hasJsonLd || ogProduct || (data.price != null && data.title.length >= 5));
+    const amazonItem = !!document.getElementById("productTitle");
+    return Boolean(data.title) && (hasJsonLd || ogProduct || amazonItem || (data.price != null && data.title.length >= 5));
   }
 
   function gateway(path, body) {
