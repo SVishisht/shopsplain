@@ -402,7 +402,9 @@
     function source(res) {
       if (res.cached) return "From my notes (saved answer, no new AI call)";
       const name = ENGINE[res.provider_used] || res.provider_used;
-      if (res.simulated) return res.provider_used === "mock" ? "Answered by the offline rules engine" : `${name} has no key here; the offline rules engine answered`;
+      // Simulated answers come from the offline rules engine whichever engine slot they filled,
+      // so never name an AI provider that wasn't actually used.
+      if (res.simulated) return "Answered by the offline rules engine";
       return `Answered by ${name}`;
     }
 

@@ -58,12 +58,12 @@
       const code = (h.match(/HTTP (\d{3})/) || [])[1];
       return el("p", { class: "skip", text: `${who} failed${code ? ` with error ${code}` : ""}` });
     });
-    const name = names[res.provider_used] || res.provider_used;
+    // Simulated answers come from the offline rules engine whichever engine slot they
+    // filled, so never credit an AI provider that wasn't actually called.
+    const name = res.simulated ? "the offline rules engine" : (names[res.provider_used] || res.provider_used);
     notes.push(el("p", { text: `Answered by ${name} in ${Math.round(res.latency_ms)} ms` }));
     if (res.simulated) {
-      notes.push(el("p", { class: "sim", text: res.provider_used === "mock"
-        ? "Answered by the offline rules engine."
-        : `${name} has no API key here, so the offline rules engine answered in its place.` }));
+      notes.push(el("p", { class: "sim", text: "No AI engine has a key here, so this is a rules-based answer." }));
     }
     return notes;
   }

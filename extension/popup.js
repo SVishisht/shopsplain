@@ -255,9 +255,9 @@ function renderAnalysis(data) {
 
   // Telemetry
   const engine = ENGINE_NAMES[data.provider_used] || data.provider_used;
-  telemetryProvider.innerText = data.simulated ? `${engine} (offline rules)` : `${engine}`;
+  telemetryProvider.innerText = data.simulated ? ENGINE_NAMES.mock : `${engine}`;
   telemetryProvider.title = data.simulated
-    ? "No API key for this engine, so the offline rules engine answered in its place."
+    ? "No AI engine answered, so the offline rules engine did."
     : data.model_used;
   telemetryLatency.innerText = `${Math.round(data.latency_ms)} ms`;
 
