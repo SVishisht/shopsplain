@@ -8,7 +8,8 @@ PROM="${PROM:-http://localhost:9090}"
 pass() { printf '  \033[32mok\033[0m  %s\n' "$1"; }
 fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; exit 1; }
 json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
-post() { curl -fsS -X POST "$BASE$1" -H 'Content-Type: application/json' ${2:+-d "$2"}; }
+# Set ADMIN_TOKEN when the gateway has one, so operator actions are allowed.
+post() { curl -fsS -X POST "$BASE$1" -H 'Content-Type: application/json' ${ADMIN_TOKEN:+-H "X-Admin-Token: $ADMIN_TOKEN"} ${2:+-d "$2"}; }
 
 echo "Waiting for gateway at $BASE"
 for i in $(seq 1 60); do curl -fsS "$BASE/health" >/dev/null 2>&1 && break; sleep 2; [ "$i" = 60 ] && fail "gateway never became healthy"; done

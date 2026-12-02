@@ -13,7 +13,10 @@ services:
       - path: .env
         required: false
     environment:
-      - ENVIRONMENT=production
+      # Local stack: operator actions stay open unless you set ADMIN_TOKEN.
+      # Use ENVIRONMENT=production only together with an ADMIN_TOKEN.
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+      - ADMIN_TOKEN=${ADMIN_TOKEN:-}
       - REDIS_URL=redis://redis:6379/0
       - USE_REDIS=true
       - CB_FAILURE_THRESHOLD=3
